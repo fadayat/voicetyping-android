@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 27 October 2026
+Last updated: 28 October 2026
 
 VoiceTyping is a client-side Android application. It has no separate application backend, user accounts, advertising, or analytics SDKs.
 
@@ -9,6 +9,7 @@ VoiceTyping is a client-side Android application. It has no separate application
 - **Microphone audio:** Captured only after the user taps the voice button. The app sends audio to Google's Gemini API for transcription.
 - **Transcript:** Received from Gemini and inserted into the active editor through Android's standard `InputConnection` API.
 - **Gemini API key:** Supplied by the user and encrypted with AES-GCM using a non-exportable Android Keystore key.
+- **Transcription preferences:** The selected language, transcription mode, and optional personal vocabulary are stored in app-private preferences on the device. Personal vocabulary is sent with each transcription request when it is not empty.
 - **Permission state:** Android provides the current microphone and input-method state.
 
 VoiceTyping does not request Accessibility, display-over-other-apps, notification-listener, contacts, storage, or clipboard access. It does not read the current editor contents. Recording and transcript insertion are blocked in password fields.
@@ -20,10 +21,11 @@ When the VoiceTyping keyboard appears in a normal text field, the app may prepar
 - The app does not write microphone audio or transcript history to files or a database.
 - Audio remains in memory only for the active transcription session. This supports audio validation and a batch fallback if the live route fails.
 - The encrypted API key remains on the device until the user clears it or uninstalls the app.
+- Transcription preferences remain on the device until the user changes them, clears app data, or uninstalls the app.
 
 ## Network services
 
-Audio, the API key, and request metadata are transmitted directly from the device to Google's Gemini API over TLS. Google's terms and privacy practices apply. Users should not dictate information they are not authorized to send to the service.
+Audio, the API key, enabled personal vocabulary, and request metadata are transmitted directly from the device to Google's Gemini API over TLS. Google's terms and privacy practices apply. Users should not dictate or add vocabulary they are not authorized to send to the service.
 
 ## Input-method access
 

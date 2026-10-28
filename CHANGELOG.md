@@ -2,6 +2,21 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Added automatic language detection plus Azerbaijani, English, Turkish, Russian, and Arabic dictation choices.
+- Added Verbatim and Smart transcription modes for both Live and batch routes.
+- Added a personal vocabulary with normalization, deduplication, and a 100-term limit.
+- Added persistent transcription settings shared by the setup app and voice keyboard.
+- Added an English base interface and Azerbaijani resource localization.
+
+### Changed
+
+- Replaced the Azerbaijani-only IME subtype with a multilingual subtype.
+- Included the complete transcription configuration in prepared Live-connection reuse checks.
+
 ## [2.0.2] - 2026-10-27
 
 ### Changed

@@ -1,6 +1,9 @@
 package az.fadayat.voicetyping.data
 
 import az.fadayat.voicetyping.domain.TranscriptionResult
+import az.fadayat.voicetyping.domain.TranscriptionConfig
+import az.fadayat.voicetyping.domain.TranscriptionLanguage
+import az.fadayat.voicetyping.domain.TranscriptionMode
 import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
@@ -30,7 +33,7 @@ class GeminiTranscriptionRepositoryTest {
         val allowCaptureToFinish = CompletableDeferred<Unit>()
         val sentAudio = mutableListOf<ByteArray>()
         val live = object : LiveTranscriptionConnection {
-            override suspend fun connect(apiKey: String, languageCode: String) {
+            override suspend fun connect(apiKey: String, config: TranscriptionConfig) {
                 connectStarted.complete(Unit)
                 allowConnect.await()
             }
@@ -58,7 +61,7 @@ class GeminiTranscriptionRepositoryTest {
         }
 
         val result = async {
-            repository.transcribe("test-key-with-safe-length", audioFlow, "az-AZ")
+            repository.transcribe("test-key-with-safe-length", audioFlow)
         }
 
         connectStarted.await()
@@ -77,7 +80,7 @@ class GeminiTranscriptionRepositoryTest {
         var startCount = 0
         var closeCount = 0
         val live = object : LiveTranscriptionConnection {
-            override suspend fun connect(apiKey: String, languageCode: String) {
+            override suspend fun connect(apiKey: String, config: TranscriptionConfig) {
                 connectCount++
             }
 
@@ -102,13 +105,13 @@ class GeminiTranscriptionRepositoryTest {
         }
         val audio = ByteArray(9_600) { index -> if (index % 2 == 0) 0 else 16 }
 
-        assertTrue(repository.prepare("test-key-with-safe-length", "az-AZ"))
-        assertTrue(repository.prepare("test-key-with-safe-length", "az-AZ"))
+        assertTrue(repository.prepare("test-key-with-safe-length"))
+        assertTrue(repository.prepare("test-key-with-safe-length"))
         assertEquals(0, startCount)
         val result = repository.transcribe(
             "test-key-with-safe-length",
             flowOf(audio),
-            "az-AZ",
+            TranscriptionConfig(),
         )
 
         assertEquals("Hazır mətn", (result as TranscriptionResult.Success).text)
@@ -125,7 +128,7 @@ class GeminiTranscriptionRepositoryTest {
         var factoryCount = 0
         var startCount = 0
         val live = object : LiveTranscriptionConnection {
-            override suspend fun connect(apiKey: String, languageCode: String) {
+            override suspend fun connect(apiKey: String, config: TranscriptionConfig) {
                 connectStarted.complete(Unit)
                 allowConnect.await()
             }
@@ -151,7 +154,7 @@ class GeminiTranscriptionRepositoryTest {
         val audio = ByteArray(9_600) { index -> if (index % 2 == 0) 0 else 16 }
 
         val preparation = async {
-            repository.prepare("test-key-with-safe-length", "az-AZ")
+            repository.prepare("test-key-with-safe-length")
         }
         connectStarted.await()
         val transcription = async {
@@ -161,7 +164,7 @@ class GeminiTranscriptionRepositoryTest {
                     captureStarted.complete(Unit)
                     emit(audio)
                 },
-                "az-AZ",
+                TranscriptionConfig(),
             )
         }
 
@@ -182,7 +185,7 @@ class GeminiTranscriptionRepositoryTest {
         val captureStarted = CompletableDeferred<Unit>()
         var factoryCount = 0
         val live = object : LiveTranscriptionConnection {
-            override suspend fun connect(apiKey: String, languageCode: String) {
+            override suspend fun connect(apiKey: String, config: TranscriptionConfig) {
                 connectStarted.complete(Unit)
                 failConnect.await()
                 throw IOException("offline")
@@ -204,7 +207,7 @@ class GeminiTranscriptionRepositoryTest {
         }
 
         val preparation = async {
-            repository.prepare("test-key-with-safe-length", "az-AZ")
+            repository.prepare("test-key-with-safe-length")
         }
         connectStarted.await()
         val transcription = async {
@@ -214,7 +217,7 @@ class GeminiTranscriptionRepositoryTest {
                     captureStarted.complete(Unit)
                     emit(ByteArray(9_600))
                 },
-                "az-AZ",
+                TranscriptionConfig(),
             )
         }
         captureStarted.await()
@@ -230,7 +233,7 @@ class GeminiTranscriptionRepositoryTest {
     fun releasePreparedClosesUnusedConnection() = runTest {
         var closeCount = 0
         val live = object : LiveTranscriptionConnection {
-            override suspend fun connect(apiKey: String, languageCode: String) = Unit
+            override suspend fun connect(apiKey: String, config: TranscriptionConfig) = Unit
             override fun startActivity(): Boolean = true
             override fun sendAudio(pcm: ByteArray): Boolean = true
             override suspend fun finish(): String = ""
@@ -245,7 +248,7 @@ class GeminiTranscriptionRepositoryTest {
             liveConnectionFactory = { live }
         }
 
-        assertTrue(repository.prepare("test-key-with-safe-length", "az-AZ"))
+        assertTrue(repository.prepare("test-key-with-safe-length"))
         repository.releasePrepared()
 
         assertEquals(1, closeCount)
@@ -259,7 +262,7 @@ class GeminiTranscriptionRepositoryTest {
         val request = repository.buildBatchRequest(
             apiKey = "test-key-with-safe-length",
             wav = wav,
-            languageCode = "az-AZ",
+            config = TranscriptionConfig(),
         )
 
         assertEquals("/v1beta/interactions", request.url.encodedPath)
@@ -279,6 +282,37 @@ class GeminiTranscriptionRepositoryTest {
             .getJSONObject("transcription_config")
             .getJSONArray("language_codes")
         assertEquals("az-AZ", languages.getString(0))
+        assertEquals(
+            "verbatim",
+            body.getJSONObject("generation_config")
+                .getJSONObject("transcription_config")
+                .getString("mode"),
+        )
         assertFalse(rawBody.contains("test-key-with-safe-length"))
+    }
+
+    @Test
+    fun batchFallbackSupportsAutomaticSmartTranscriptionAndVocabulary() {
+        val repository = GeminiTranscriptionRepository(OkHttpClient(), Dispatchers.Unconfined)
+        val request = repository.buildBatchRequest(
+            apiKey = "test-key-with-safe-length",
+            wav = byteArrayOf(1, 2, 3, 4),
+            config = TranscriptionConfig(
+                language = TranscriptionLanguage.AUTO,
+                mode = TranscriptionMode.SMART,
+                customVocabulary = listOf("VoiceTyping", "Kubernetes"),
+            ),
+        )
+
+        val buffer = Buffer()
+        request.body!!.writeTo(buffer)
+        val body = JSONObject(buffer.readUtf8())
+        val transcription = body.getJSONObject("generation_config")
+            .getJSONObject("transcription_config")
+
+        assertEquals(0, transcription.getJSONArray("language_codes").length())
+        assertEquals("smart", transcription.getString("mode"))
+        assertEquals("VoiceTyping", transcription.getJSONArray("custom_vocabulary").getString(0))
+        assertEquals("Kubernetes", transcription.getJSONArray("custom_vocabulary").getString(1))
     }
 }

@@ -2,12 +2,19 @@ package az.fadayat.voicetyping.ui
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import az.fadayat.voicetyping.VoiceTypingScreen
+import az.fadayat.voicetyping.domain.TranscriptionConfig
+import az.fadayat.voicetyping.domain.TranscriptionLanguage
+import az.fadayat.voicetyping.domain.TranscriptionMode
 import az.fadayat.voicetyping.ui.theme.VoiceTypingTheme
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +32,7 @@ class VoiceTypingScreenTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
                     onClearApiKey = {},
+                    onSaveTranscriptionSettings = {},
                     onRequestMicrophone = {},
                     onOpenKeyboardSettings = {},
                     onChooseKeyboard = {},
@@ -33,10 +41,10 @@ class VoiceTypingScreenTest {
         }
 
         composeRule.onNodeWithText(
-            "Gboard silinmir. Səsli yazarkən VoiceTyping klaviaturasına keç; mətn yazıldıqdan sonra Gboard-a qayıt.",
+            "Keep Gboard installed. Select VoiceTyping when you want to dictate; it returns to your previous keyboard after inserting the text.",
         )
             .assertIsDisplayed()
-        composeRule.onNodeWithText("VoiceTyping klaviaturasını seç").assertIsNotEnabled()
+        composeRule.onNodeWithText("Select VoiceTyping keyboard").assertIsNotEnabled()
     }
 
     @Test
@@ -52,6 +60,7 @@ class VoiceTypingScreenTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
                     onClearApiKey = {},
+                    onSaveTranscriptionSettings = {},
                     onRequestMicrophone = {},
                     onOpenKeyboardSettings = {},
                     onChooseKeyboard = {},
@@ -59,6 +68,60 @@ class VoiceTypingScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("VoiceTyping klaviaturasını seç").assertIsEnabled()
+        composeRule.onNodeWithText("Select VoiceTyping keyboard").assertIsEnabled()
+    }
+
+    @Test
+    fun displaysSavedMultilingualTranscriptionSettings() {
+        composeRule.setContent {
+            VoiceTypingTheme {
+                VoiceTypingScreen(
+                    state = MainUiState(
+                        transcriptionConfig = TranscriptionConfig(
+                            language = TranscriptionLanguage.RUSSIAN,
+                            mode = TranscriptionMode.SMART,
+                            customVocabulary = listOf("VoiceTyping", "Kubernetes"),
+                        ),
+                    ),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onSaveApiKey = {},
+                    onClearApiKey = {},
+                    onSaveTranscriptionSettings = {},
+                    onRequestMicrophone = {},
+                    onOpenKeyboardSettings = {},
+                    onChooseKeyboard = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Russian").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Smart writing").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("VoiceTyping\nKubernetes").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersArabicSelectionInRtlLayout() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                VoiceTypingTheme {
+                    VoiceTypingScreen(
+                        state = MainUiState(
+                            transcriptionConfig = TranscriptionConfig(
+                                language = TranscriptionLanguage.ARABIC,
+                            ),
+                        ),
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onSaveApiKey = {},
+                        onClearApiKey = {},
+                        onSaveTranscriptionSettings = {},
+                        onRequestMicrophone = {},
+                        onOpenKeyboardSettings = {},
+                        onChooseKeyboard = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Arabic (Egypt)").performScrollTo().assertIsDisplayed()
     }
 }

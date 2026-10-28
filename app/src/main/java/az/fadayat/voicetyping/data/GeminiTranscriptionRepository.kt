@@ -1,6 +1,7 @@
 package az.fadayat.voicetyping.data
 
 import az.fadayat.voicetyping.di.IoDispatcher
+import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionResult
 import az.fadayat.voicetyping.util.PcmAudioValidator
@@ -39,9 +40,10 @@ class GeminiTranscriptionRepository @Inject constructor(
     private var preparedLive: PreparedLive? = null
     private var liveWarmup: LiveWarmup? = null
 
-    override suspend fun prepare(apiKey: String, languageCode: String): Boolean =
+    override suspend fun prepare(apiKey: String, config: TranscriptionConfig): Boolean =
         withContext(ioDispatcher) {
-            when (val action = prepareAction(apiKey, languageCode)) {
+            val normalized = config.normalized()
+            when (val action = prepareAction(apiKey, normalized)) {
                 PrepareAction.Ready -> true
                 is PrepareAction.Await -> action.warmup.ready.await()
                 is PrepareAction.Start -> startWarmup(action)
@@ -51,17 +53,17 @@ class GeminiTranscriptionRepository @Inject constructor(
     override suspend fun transcribe(
         apiKey: String,
         pcmChunks: Flow<ByteArray>,
-        languageCode: String,
+        config: TranscriptionConfig,
     ): TranscriptionResult = withContext(ioDispatcher) {
         coroutineScope {
-            transcribeInScope(apiKey, pcmChunks, languageCode)
+            transcribeInScope(apiKey, pcmChunks, config.normalized())
         }
     }
 
     private suspend fun transcribeInScope(
         apiKey: String,
         pcmChunks: Flow<ByteArray>,
-        languageCode: String,
+        config: TranscriptionConfig,
     ): TranscriptionResult = coroutineScope {
         val recording = ByteArrayOutputStream()
         val queuedAudio = Channel<ByteArray>(Channel.UNLIMITED)
@@ -79,7 +81,7 @@ class GeminiTranscriptionRepository @Inject constructor(
             }
         }
 
-        val acquisition = acquirePrepared(apiKey, languageCode)
+        val acquisition = acquirePrepared(apiKey, config)
         var live: LiveTranscriptionConnection? = when (acquisition) {
             is PreparedAcquisition.Ready -> acquisition.connection
             PreparedAcquisition.NoWarmup -> liveConnectionFactory()
@@ -93,14 +95,14 @@ class GeminiTranscriptionRepository @Inject constructor(
             } else try {
                 var activeLive = checkNotNull(live)
                 if (!usedPreparedConnection) {
-                    activeLive.connect(apiKey, languageCode)
+                    activeLive.connect(apiKey, config)
                 }
                 var activityStarted = activeLive.startActivity()
                 if (!activityStarted && usedPreparedConnection) {
                     activeLive.close()
                     activeLive = liveConnectionFactory()
                     live = activeLive
-                    activeLive.connect(apiKey, languageCode)
+                    activeLive.connect(apiKey, config)
                     activityStarted = activeLive.startActivity()
                 }
                 check(activityStarted) {
@@ -144,7 +146,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                 }
             }
 
-            batchTranscribe(apiKey, WavEncoder.encode(pcm), languageCode)
+            batchTranscribe(apiKey, WavEncoder.encode(pcm), config)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -167,14 +169,14 @@ class GeminiTranscriptionRepository @Inject constructor(
         warmup?.connection?.close()
     }
 
-    private fun prepareAction(apiKey: String, languageCode: String): PrepareAction =
+    private fun prepareAction(apiKey: String, config: TranscriptionConfig): PrepareAction =
         synchronized(preconnectLock) {
             val prepared = preparedLive
-            if (prepared?.matches(apiKey, languageCode) == true) {
+            if (prepared?.matches(apiKey, config) == true) {
                 return@synchronized PrepareAction.Ready
             }
             val warming = liveWarmup
-            if (warming?.matches(apiKey, languageCode) == true) {
+            if (warming?.matches(apiKey, config) == true) {
                 return@synchronized PrepareAction.Await(warming)
             }
 
@@ -182,7 +184,7 @@ class GeminiTranscriptionRepository @Inject constructor(
             liveWarmup = null
             val next = LiveWarmup(
                 apiKey = apiKey,
-                languageCode = languageCode,
+                config = config,
                 connection = liveConnectionFactory(),
             )
             liveWarmup = next
@@ -199,7 +201,7 @@ class GeminiTranscriptionRepository @Inject constructor(
         try {
             action.warmup.connection.connect(
                 action.warmup.apiKey,
-                action.warmup.languageCode,
+                action.warmup.config,
             )
             connected = true
         } catch (cancelled: CancellationException) {
@@ -213,7 +215,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                     if (connected) {
                         preparedLive = PreparedLive(
                             apiKey = action.warmup.apiKey,
-                            languageCode = action.warmup.languageCode,
+                            config = action.warmup.config,
                             connection = action.warmup.connection,
                         )
                     }
@@ -230,10 +232,10 @@ class GeminiTranscriptionRepository @Inject constructor(
 
     private suspend fun acquirePrepared(
         apiKey: String,
-        languageCode: String,
+        config: TranscriptionConfig,
     ): PreparedAcquisition {
         while (true) {
-            when (val action = acquireAction(apiKey, languageCode)) {
+            when (val action = acquireAction(apiKey, config)) {
                 is AcquireAction.Take -> return PreparedAcquisition.Ready(action.connection)
                 is AcquireAction.Await -> {
                     if (!action.warmup.ready.await()) return PreparedAcquisition.WarmupFailed
@@ -248,16 +250,16 @@ class GeminiTranscriptionRepository @Inject constructor(
         }
     }
 
-    private fun acquireAction(apiKey: String, languageCode: String): AcquireAction =
+    private fun acquireAction(apiKey: String, config: TranscriptionConfig): AcquireAction =
         synchronized(preconnectLock) {
             preparedLive?.let { prepared ->
-                if (prepared.matches(apiKey, languageCode)) {
+                if (prepared.matches(apiKey, config)) {
                     preparedLive = null
                     return@synchronized AcquireAction.Take(prepared.connection)
                 }
             }
             liveWarmup?.let { warmup ->
-                if (warmup.matches(apiKey, languageCode)) {
+                if (warmup.matches(apiKey, config)) {
                     return@synchronized AcquireAction.Await(warmup)
                 }
             }
@@ -272,9 +274,9 @@ class GeminiTranscriptionRepository @Inject constructor(
     private fun batchTranscribe(
         apiKey: String,
         wav: ByteArray,
-        languageCode: String,
+        config: TranscriptionConfig,
     ): TranscriptionResult {
-        val request = buildBatchRequest(apiKey, wav, languageCode)
+        val request = buildBatchRequest(apiKey, wav, config)
         val call = client.newCall(request).apply {
             timeout().timeout(BATCH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         }
@@ -294,8 +296,17 @@ class GeminiTranscriptionRepository @Inject constructor(
     internal fun buildBatchRequest(
         apiKey: String,
         wav: ByteArray,
-        languageCode: String,
+        config: TranscriptionConfig,
     ): Request {
+        val languageCodes = JSONArray().apply {
+            config.language.languageCode?.let(::put)
+        }
+        val transcriptionConfig = JSONObject()
+            .put("language_codes", languageCodes)
+            .put("mode", config.mode.batchApiValue)
+        if (config.customVocabulary.isNotEmpty()) {
+            transcriptionConfig.put("custom_vocabulary", JSONArray(config.customVocabulary))
+        }
         val body = JSONObject()
             .put("model", BATCH_MODEL)
             .put(
@@ -311,7 +322,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                 "generation_config",
                 JSONObject().put(
                     "transcription_config",
-                    JSONObject().put("language_codes", JSONArray().put(languageCode)),
+                    transcriptionConfig,
                 ),
             )
         return Request.Builder()
@@ -348,21 +359,21 @@ class GeminiTranscriptionRepository @Inject constructor(
 
     private data class PreparedLive(
         val apiKey: String,
-        val languageCode: String,
+        val config: TranscriptionConfig,
         val connection: LiveTranscriptionConnection,
     ) {
-        fun matches(candidateKey: String, candidateLanguage: String): Boolean =
-            apiKey == candidateKey && languageCode == candidateLanguage
+        fun matches(candidateKey: String, candidateConfig: TranscriptionConfig): Boolean =
+            apiKey == candidateKey && config == candidateConfig
     }
 
     private data class LiveWarmup(
         val apiKey: String,
-        val languageCode: String,
+        val config: TranscriptionConfig,
         val connection: LiveTranscriptionConnection,
         val ready: CompletableDeferred<Boolean> = CompletableDeferred(),
     ) {
-        fun matches(candidateKey: String, candidateLanguage: String): Boolean =
-            apiKey == candidateKey && languageCode == candidateLanguage
+        fun matches(candidateKey: String, candidateConfig: TranscriptionConfig): Boolean =
+            apiKey == candidateKey && config == candidateConfig
     }
 
     private sealed interface PrepareAction {

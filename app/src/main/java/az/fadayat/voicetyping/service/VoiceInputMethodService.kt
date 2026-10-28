@@ -11,12 +11,16 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import az.fadayat.voicetyping.BuildConfig
 import az.fadayat.voicetyping.MainActivity
+import az.fadayat.voicetyping.R
 import az.fadayat.voicetyping.data.PcmAudioSource
 import az.fadayat.voicetyping.data.SecureApiKeyStore
 import az.fadayat.voicetyping.di.IoDispatcher
 import az.fadayat.voicetyping.di.MainDispatcher
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionResult
+import az.fadayat.voicetyping.domain.TranscriptionConfig
+import az.fadayat.voicetyping.domain.TranscriptionLanguage
+import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
 import az.fadayat.voicetyping.util.EditorSecurity
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.IOException
@@ -37,6 +41,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
     @Inject lateinit var repository: TranscriptionRepository
     @Inject lateinit var apiKeyStore: SecureApiKeyStore
     @Inject lateinit var audioSource: PcmAudioSource
+    @Inject lateinit var settingsRepository: TranscriptionSettingsRepository
     @Inject @MainDispatcher lateinit var mainDispatcher: CoroutineDispatcher
     @Inject @IoDispatcher lateinit var ioDispatcher: CoroutineDispatcher
 
@@ -51,6 +56,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
     private var recordTappedAtMillis = 0L
     private var microphoneStartedAtMillis = 0L
     private var stopRequestedAtMillis = 0L
+    private var transcriptionConfig = TranscriptionConfig()
 
     override fun onCreate() {
         super.onCreate()
@@ -70,12 +76,14 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
         cancelSession()
         cancelPreconnect()
         passwordField = attribute?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
+        refreshTranscriptionConfig()
         resetView()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         passwordField = info?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
+        refreshTranscriptionConfig()
         resetView()
         if (!passwordField) prepareLiveConnection()
     }
@@ -114,7 +122,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            render(VoiceImeState.ERROR, "Mikrofon icazəsini tətbiqin ayarlarından ver")
+            render(VoiceImeState.ERROR, getString(R.string.error_microphone_permission_settings))
             return
         }
         sessionJob?.cancel()
@@ -124,11 +132,12 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
         stopRequestedAtMillis = 0L
         render(VoiceImeState.CONNECTING)
         val generation = editorGeneration
+        val config = transcriptionConfig
         sessionJob = serviceScope.launch {
             try {
                 val apiKey = withContext(ioDispatcher) { apiKeyStore.read() }
                 if (apiKey == null) {
-                    render(VoiceImeState.ERROR, "Gemini API açarını tətbiqdə yadda saxla")
+                    render(VoiceImeState.ERROR, getString(R.string.error_api_key_missing))
                     return@launch
                 }
                 val result = repository.transcribe(
@@ -143,21 +152,22 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
                             }
                         },
                     ),
+                    config = config,
                 )
                 handleResult(result, generation, session)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
                 if (session == sessionGeneration) {
-                    render(VoiceImeState.ERROR, "Mikrofon icazəsi yoxdur")
+                    render(VoiceImeState.ERROR, getString(R.string.error_microphone_permission))
                 }
             } catch (_: IOException) {
                 if (session == sessionGeneration) {
-                    render(VoiceImeState.ERROR, "Şəbəkə bağlantısını yoxla")
+                    render(VoiceImeState.ERROR, getString(R.string.error_network))
                 }
             } catch (_: Throwable) {
                 if (session == sessionGeneration) {
-                    render(VoiceImeState.ERROR, "Səs yazısı başladılmadı")
+                    render(VoiceImeState.ERROR, getString(R.string.error_recording_start))
                 }
             }
         }
@@ -175,7 +185,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
             } ?: false
             if (!finished && state == VoiceImeState.PROCESSING) {
                 sessionJob?.cancel()
-                render(VoiceImeState.ERROR, "Xidmət gecikdi. Yenidən cəhd et")
+                render(VoiceImeState.ERROR, getString(R.string.error_service_delay))
             }
         }
     }
@@ -196,7 +206,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
                 val committed = currentInputConnection?.commitText(result.text, 1) == true
                 if (!committed) {
                     logLatency("commit_failed", result.route, resultReceivedAtMillis)
-                    render(VoiceImeState.ERROR, "Mətni bu xanaya yazmaq mümkün olmadı")
+                    render(VoiceImeState.ERROR, getString(R.string.error_commit))
                     return
                 }
                 logLatency("success", result.route, resultReceivedAtMillis)
@@ -211,12 +221,15 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
                     when (result.reason) {
                         TranscriptionResult.FailureReason.EMPTY_AUDIO,
                         TranscriptionResult.FailureReason.SILENCE,
-                        -> "Səs eşidilmədi. Yenidən cəhd et"
-                        TranscriptionResult.FailureReason.INVALID_API_KEY -> "Gemini API açarı yanlışdır"
-                        TranscriptionResult.FailureReason.QUOTA -> "Gemini limiti bitib"
-                        TranscriptionResult.FailureReason.NETWORK -> "Şəbəkə bağlantısını yoxla"
-                        TranscriptionResult.FailureReason.SERVICE_UNAVAILABLE -> "Gemini hazırda cavab vermir"
-                        TranscriptionResult.FailureReason.UNKNOWN -> "Transkripsiya alınmadı"
+                        -> getString(R.string.error_silence)
+                        TranscriptionResult.FailureReason.INVALID_API_KEY ->
+                            getString(R.string.error_api_key_invalid_short)
+                        TranscriptionResult.FailureReason.QUOTA -> getString(R.string.error_quota)
+                        TranscriptionResult.FailureReason.NETWORK -> getString(R.string.error_network)
+                        TranscriptionResult.FailureReason.SERVICE_UNAVAILABLE ->
+                            getString(R.string.error_service_unavailable)
+                        TranscriptionResult.FailureReason.UNKNOWN ->
+                            getString(R.string.error_transcription)
                     },
                 )
             }
@@ -233,7 +246,7 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
         preconnectJob = serviceScope.launch {
             val apiKey = withContext(ioDispatcher) { apiKeyStore.read() } ?: return@launch
             val startedAtMillis = SystemClock.elapsedRealtime()
-            val prepared = repository.prepare(apiKey)
+            val prepared = repository.prepare(apiKey, transcriptionConfig)
             if (BuildConfig.DEBUG) {
                 Log.d(
                     LATENCY_TAG,
@@ -281,6 +294,11 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
         render(if (passwordField) VoiceImeState.PASSWORD_BLOCKED else VoiceImeState.IDLE)
     }
 
+    private fun refreshTranscriptionConfig() {
+        transcriptionConfig = settingsRepository.get()
+        imeView?.setLanguageLabel(getString(transcriptionConfig.language.labelResource))
+    }
+
     private fun render(newState: VoiceImeState, message: String? = null) {
         state = newState
         imeView?.render(newState, message)
@@ -311,3 +329,13 @@ class VoiceInputMethodService : android.inputmethodservice.InputMethodService() 
         private const val LATENCY_TAG = "VoiceTypingLatency"
     }
 }
+
+private val TranscriptionLanguage.labelResource: Int
+    get() = when (this) {
+        TranscriptionLanguage.AUTO -> R.string.language_auto
+        TranscriptionLanguage.AZERBAIJANI -> R.string.language_azerbaijani
+        TranscriptionLanguage.ENGLISH -> R.string.language_english
+        TranscriptionLanguage.TURKISH -> R.string.language_turkish
+        TranscriptionLanguage.RUSSIAN -> R.string.language_russian
+        TranscriptionLanguage.ARABIC -> R.string.language_arabic
+    }

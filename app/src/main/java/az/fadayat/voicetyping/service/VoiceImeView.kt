@@ -1,5 +1,6 @@
 package az.fadayat.voicetyping.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -10,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import az.fadayat.voicetyping.R
 
+@SuppressLint("ViewConstructor")
 internal class VoiceImeView(
     context: Context,
     private val onRecord: () -> Unit,
@@ -27,6 +29,7 @@ internal class VoiceImeView(
         minHeight = dp(56)
         setOnClickListener { onRecord() }
     }
+    private var languageLabel: String = ""
 
     init {
         orientation = VERTICAL
@@ -65,25 +68,36 @@ internal class VoiceImeView(
         render(VoiceImeState.IDLE)
     }
 
+    fun setLanguageLabel(value: String) {
+        languageLabel = value
+        if (status.text.isNullOrEmpty() || recordButton.isEnabled) {
+            render(VoiceImeState.IDLE)
+        }
+    }
+
     fun render(state: VoiceImeState, message: String? = null) {
         status.text = message ?: when (state) {
-            VoiceImeState.IDLE -> context.getString(R.string.ime_ready)
+            VoiceImeState.IDLE -> if (languageLabel.isEmpty()) {
+                context.getString(R.string.ime_ready)
+            } else {
+                context.getString(R.string.ime_ready_language, languageLabel)
+            }
             VoiceImeState.CONNECTING -> context.getString(R.string.ime_connecting)
             VoiceImeState.RECORDING -> context.getString(R.string.ime_recording)
             VoiceImeState.PROCESSING -> context.getString(R.string.ime_processing)
-            VoiceImeState.SUCCESS -> "Mətn yazıldı"
-            VoiceImeState.ERROR -> "Yenidən cəhd et"
-            VoiceImeState.PASSWORD_BLOCKED -> "Parol xanasında səsli yazı bloklanır"
+            VoiceImeState.SUCCESS -> context.getString(R.string.ime_success)
+            VoiceImeState.ERROR -> context.getString(R.string.ime_retry)
+            VoiceImeState.PASSWORD_BLOCKED -> context.getString(R.string.ime_password_blocked)
         }
         recordButton.text = when (state) {
-            VoiceImeState.RECORDING -> "Dayandır"
-            VoiceImeState.CONNECTING -> "Ləğv et"
-            else -> "Danış"
+            VoiceImeState.RECORDING -> context.getString(R.string.ime_stop)
+            VoiceImeState.CONNECTING -> context.getString(R.string.ime_cancel)
+            else -> context.getString(R.string.ime_speak)
         }
         recordButton.contentDescription = when (state) {
-            VoiceImeState.RECORDING -> "Səs yazısını dayandır"
-            VoiceImeState.CONNECTING -> "Gemini bağlantısını ləğv et"
-            else -> "Səs yazısını başlat"
+            VoiceImeState.RECORDING -> context.getString(R.string.ime_stop_description)
+            VoiceImeState.CONNECTING -> context.getString(R.string.ime_cancel_description)
+            else -> context.getString(R.string.ime_start_description)
         }
         recordButton.isEnabled = state !in setOf(
             VoiceImeState.PROCESSING,

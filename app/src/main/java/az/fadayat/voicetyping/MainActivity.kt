@@ -27,11 +27,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +64,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import az.fadayat.voicetyping.domain.TranscriptionConfig
+import az.fadayat.voicetyping.domain.TranscriptionLanguage
+import az.fadayat.voicetyping.domain.TranscriptionMode
 import az.fadayat.voicetyping.ui.MainUiEvent
 import az.fadayat.voicetyping.ui.MainUiState
 import az.fadayat.voicetyping.ui.MainViewModel
@@ -92,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     snackbarHostState = snackbarHostState,
                     onSaveApiKey = viewModel::saveApiKey,
                     onClearApiKey = viewModel::clearApiKey,
+                    onSaveTranscriptionSettings = viewModel::saveTranscriptionSettings,
                     onRequestMicrophone = {
                         microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
@@ -119,12 +129,23 @@ fun VoiceTypingScreen(
     snackbarHostState: SnackbarHostState,
     onSaveApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
+    onSaveTranscriptionSettings: (TranscriptionConfig) -> Unit,
     onRequestMicrophone: () -> Unit,
     onOpenKeyboardSettings: () -> Unit,
     onChooseKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var apiKey by rememberSaveable { mutableStateOf("") }
+    var language by rememberSaveable(state.transcriptionConfig.language) {
+        mutableStateOf(state.transcriptionConfig.language)
+    }
+    var mode by rememberSaveable(state.transcriptionConfig.mode) {
+        mutableStateOf(state.transcriptionConfig.mode)
+    }
+    var vocabulary by rememberSaveable(state.transcriptionConfig.customVocabulary) {
+        mutableStateOf(state.transcriptionConfig.customVocabulary.joinToString("\n"))
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -141,33 +162,33 @@ fun VoiceTypingScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "VoiceTyping",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = "Gboard silinmir. Səsli yazarkən VoiceTyping klaviaturasına keç; mətn yazıldıqdan sonra Gboard-a qayıt.",
+                text = stringResource(R.string.screen_intro),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             StatusCard(state)
 
-            SectionCard(title = "1. Gemini API açarı") {
+            SectionCard(title = stringResource(R.string.section_api_key)) {
                 if (state.hasApiKey) {
-                    Text("API açarı şifrəli saxlanır və APK-yə daxil edilmir.")
-                    TextButton(onClick = onClearApiKey) { Text("Açarı sil") }
+                    Text(stringResource(R.string.api_key_saved))
+                    TextButton(onClick = onClearApiKey) {
+                        Text(stringResource(R.string.api_key_delete))
+                    }
                 } else {
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it.trim() },
-                        label = { Text("Gemini API açarı") },
-                        supportingText = { Text("Açar yalnız bu cihazda Android Keystore ilə qorunur.") },
+                        label = { Text(stringResource(R.string.api_key_label)) },
+                        supportingText = { Text(stringResource(R.string.api_key_supporting)) },
                         visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -178,31 +199,31 @@ fun VoiceTypingScreen(
                         },
                         enabled = apiKey.length >= 20,
                     ) {
-                        Text("Yadda saxla")
+                        Text(stringResource(R.string.api_key_save))
                     }
                 }
             }
 
-            SectionCard(title = "2. Telefon hazırlığı") {
+            SectionCard(title = stringResource(R.string.section_phone_setup)) {
                 SetupRow(
-                    title = "Mikrofon",
-                    explanation = "Səs yalnız klaviaturadakı düyməyə toxunduqda yazılır.",
+                    title = stringResource(R.string.setup_microphone_title),
+                    explanation = stringResource(R.string.setup_microphone_explanation),
                     ready = state.hasMicrophonePermission,
-                    actionLabel = "İcazə ver",
+                    actionLabel = stringResource(R.string.setup_microphone_action),
                     onClick = onRequestMicrophone,
                 )
                 SetupRow(
-                    title = "VoiceTyping klaviaturası",
-                    explanation = "Android ayarlarında VoiceTyping-i aktiv et. Gboard aktiv qalır.",
+                    title = stringResource(R.string.setup_ime_title),
+                    explanation = stringResource(R.string.setup_ime_explanation),
                     ready = state.isImeEnabled,
-                    actionLabel = "Ayarlara keç",
+                    actionLabel = stringResource(R.string.setup_ime_action),
                     onClick = onOpenKeyboardSettings,
                 )
                 SetupRow(
-                    title = "Aktiv klaviatura",
-                    explanation = "Yazı sahəsində VoiceTyping-i seç. Sonra avtomatik geri qayıda bilərsən.",
+                    title = stringResource(R.string.setup_active_title),
+                    explanation = stringResource(R.string.setup_active_explanation),
                     ready = state.isImeSelected,
-                    actionLabel = "Seç",
+                    actionLabel = stringResource(R.string.setup_active_action),
                     onClick = onChooseKeyboard,
                     actionEnabled = state.canChooseKeyboard,
                 )
@@ -215,11 +236,56 @@ fun VoiceTypingScreen(
                     .fillMaxWidth()
                     .height(56.dp),
             ) {
-                Text(if (state.isImeSelected) "Klaviaturanı dəyiş" else "VoiceTyping klaviaturasını seç")
+                Text(
+                    stringResource(
+                        if (state.isImeSelected) R.string.change_keyboard else R.string.choose_keyboard,
+                    ),
+                )
+            }
+
+            SectionCard(title = stringResource(R.string.section_transcription)) {
+                LanguageSelector(
+                    selected = language,
+                    onSelected = { language = it },
+                )
+                Text(
+                    text = stringResource(R.string.mode_label),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                TranscriptionMode.entries.forEach { candidate ->
+                    ModeOption(
+                        mode = candidate,
+                        selected = mode == candidate,
+                        onClick = { mode = candidate },
+                    )
+                }
+                OutlinedTextField(
+                    value = vocabulary,
+                    onValueChange = { vocabulary = it },
+                    label = { Text(stringResource(R.string.vocabulary_label)) },
+                    supportingText = { Text(stringResource(R.string.vocabulary_supporting)) },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        onSaveTranscriptionSettings(
+                            TranscriptionConfig(
+                                language = language,
+                                mode = mode,
+                                customVocabulary = vocabulary.lines(),
+                            ).normalized(),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.transcription_settings_save))
+                }
             }
 
             Text(
-                text = "VoiceTyping overlay və Accessibility icazəsi istəmir. Səs transkripsiya üçün Gemini xidmətinə göndərilir. Parol xanalarında səs yazısı bloklanır.",
+                text = stringResource(R.string.privacy_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -227,12 +293,104 @@ fun VoiceTypingScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageSelector(
+    selected: TranscriptionLanguage,
+    onSelected: (TranscriptionLanguage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = languageName(selected),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(stringResource(R.string.language_label)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            TranscriptionLanguage.entries.forEach { language ->
+                DropdownMenuItem(
+                    text = { Text(languageName(language)) },
+                    onClick = {
+                        onSelected(language)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeOption(
+    mode: TranscriptionMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = when (mode) {
+        TranscriptionMode.VERBATIM -> stringResource(R.string.mode_verbatim)
+        TranscriptionMode.SMART -> stringResource(R.string.mode_smart)
+    }
+    val description = when (mode) {
+        TranscriptionMode.VERBATIM -> stringResource(R.string.mode_verbatim_description)
+        TranscriptionMode.SMART -> stringResource(R.string.mode_smart_description)
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = { Text(title) },
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun languageName(language: TranscriptionLanguage): String = stringResource(
+    when (language) {
+        TranscriptionLanguage.AUTO -> R.string.language_auto
+        TranscriptionLanguage.AZERBAIJANI -> R.string.language_azerbaijani
+        TranscriptionLanguage.ENGLISH -> R.string.language_english
+        TranscriptionLanguage.TURKISH -> R.string.language_turkish
+        TranscriptionLanguage.RUSSIAN -> R.string.language_russian
+        TranscriptionLanguage.ARABIC -> R.string.language_arabic
+    },
+)
+
 @Composable
 private fun StatusCard(state: MainUiState, modifier: Modifier = Modifier) {
-    val (title, subtitle) = when {
-        state.isReady -> "Hazırdır" to "İstənilən yazı sahəsində VoiceTyping ilə danışa bilərsən."
-        state.canChooseKeyboard -> "Klaviaturanı seç" to "Aşağıdakı düymədən VoiceTyping-i aktiv klaviatura et."
-        else -> "Hazırlıq lazımdır" to "Aşağıdakı addımları tamamla."
+    val title: String
+    val subtitle: String
+    when {
+        state.isReady -> {
+            title = stringResource(R.string.status_ready_title)
+            subtitle = stringResource(R.string.status_ready_subtitle)
+        }
+        state.canChooseKeyboard -> {
+            title = stringResource(R.string.status_choose_title)
+            subtitle = stringResource(R.string.status_choose_subtitle)
+        }
+        else -> {
+            title = stringResource(R.string.status_setup_title)
+            subtitle = stringResource(R.string.status_setup_subtitle)
+        }
     }
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -302,7 +460,7 @@ private fun SetupRow(
             )
         }
         OutlinedButton(onClick = onClick, enabled = !ready && actionEnabled) {
-            Text(if (ready) "Hazırdır" else actionLabel)
+            Text(if (ready) stringResource(R.string.setup_ready) else actionLabel)
         }
     }
 }
@@ -316,6 +474,7 @@ private fun VoiceTypingScreenPreview() {
             snackbarHostState = remember { SnackbarHostState() },
             onSaveApiKey = {},
             onClearApiKey = {},
+            onSaveTranscriptionSettings = {},
             onRequestMicrophone = {},
             onOpenKeyboardSettings = {},
             onChooseKeyboard = {},

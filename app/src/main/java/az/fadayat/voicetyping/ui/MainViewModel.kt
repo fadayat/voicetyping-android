@@ -6,11 +6,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import az.fadayat.voicetyping.R
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import az.fadayat.voicetyping.data.SecureApiKeyStore
 import az.fadayat.voicetyping.di.IoDispatcher
+import az.fadayat.voicetyping.domain.TranscriptionConfig
+import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
 import az.fadayat.voicetyping.service.VoiceInputMethodService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,6 +33,7 @@ import kotlinx.coroutines.withContext
 class MainViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val apiKeyStore: SecureApiKeyStore,
+    private val settingsRepository: TranscriptionSettingsRepository,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(MainUiState())
@@ -61,6 +65,7 @@ class MainViewModel @Inject constructor(
                     ComponentName(info.packageName, info.serviceName) == expected
                 },
                 isImeSelected = selected == expected,
+                transcriptionConfig = settingsRepository.get(),
             )
         }
     }
@@ -73,7 +78,11 @@ class MainViewModel @Inject constructor(
             refresh()
             mutableEvents.tryEmit(
                 MainUiEvent.Message(
-                    if (saved) "API açarı təhlükəsiz yadda saxlandı" else "API açarının formatı düzgün deyil",
+                    if (saved) {
+                        context.getString(R.string.message_api_key_saved)
+                    } else {
+                        context.getString(R.string.message_api_key_invalid)
+                    },
                 ),
             )
         }
@@ -83,8 +92,21 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(ioDispatcher) { apiKeyStore.clear() }
             refresh()
-            mutableEvents.tryEmit(MainUiEvent.Message("API açarı silindi"))
+            mutableEvents.tryEmit(
+                MainUiEvent.Message(context.getString(R.string.message_api_key_deleted)),
+            )
         }
     }
 
+    fun saveTranscriptionSettings(config: TranscriptionConfig) {
+        viewModelScope.launch {
+            withContext(ioDispatcher) { settingsRepository.save(config) }
+            refresh()
+            mutableEvents.tryEmit(
+                MainUiEvent.Message(
+                    context.getString(R.string.transcription_settings_saved),
+                ),
+            )
+        }
+    }
 }

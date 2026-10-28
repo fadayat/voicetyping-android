@@ -1,5 +1,6 @@
 package az.fadayat.voicetyping.data
 
+import az.fadayat.voicetyping.domain.TranscriptionConfig
 import java.io.Closeable
 import java.net.SocketTimeoutException
 import java.util.Base64
@@ -19,7 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal interface LiveTranscriptionConnection : Closeable {
-    suspend fun connect(apiKey: String, languageCode: String)
+    suspend fun connect(apiKey: String, config: TranscriptionConfig)
     fun startActivity(): Boolean
     fun sendAudio(pcm: ByteArray): Boolean
     suspend fun finish(): String
@@ -41,7 +42,7 @@ internal class GeminiLiveConnection(
     private val activityEnded = AtomicBoolean(false)
     private var webSocket: WebSocket? = null
 
-    override suspend fun connect(apiKey: String, languageCode: String) {
+    override suspend fun connect(apiKey: String, config: TranscriptionConfig) {
         val request = Request.Builder()
             .url(endpoint)
             .header(API_KEY_HEADER, apiKey)
@@ -49,7 +50,7 @@ internal class GeminiLiveConnection(
         webSocket = client.newWebSocket(request, Listener())
         withTimeoutOrNull(connectTimeoutMs) { opened.await() }
             ?: throw SocketTimeoutException("Live socket open timed out")
-        check(send(setupMessage(languageCode))) { "Could not send Live setup" }
+        check(send(setupMessage(config.normalized()))) { "Could not send Live setup" }
         withTimeoutOrNull(connectTimeoutMs) {
             select<Unit> {
                 configured.onAwait { }
@@ -122,8 +123,19 @@ internal class GeminiLiveConnection(
         }
     }
 
-    private fun setupMessage(languageCode: String): JSONObject {
-        val languageCodes = JSONArray().put(languageCode)
+    private fun setupMessage(config: TranscriptionConfig): JSONObject {
+        val languageCodes = JSONArray().apply {
+            config.language.languageCode?.let(::put)
+        }
+        val inputAudioTranscription = JSONObject()
+            .put("language_codes", languageCodes)
+            .put("mode", config.mode.liveApiValue)
+        if (config.customVocabulary.isNotEmpty()) {
+            inputAudioTranscription.put(
+                "custom_vocabulary",
+                JSONArray(config.customVocabulary),
+            )
+        }
         val setup = JSONObject()
             .put("model", "models/$LIVE_MODEL")
             .put(
@@ -132,7 +144,7 @@ internal class GeminiLiveConnection(
             )
             .put(
                 "inputAudioTranscription",
-                JSONObject().put("language_codes", languageCodes),
+                inputAudioTranscription,
             )
             .put(
                 "realtimeInputConfig",

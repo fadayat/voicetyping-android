@@ -3,7 +3,8 @@
     android:settingsActivity="az.fadayat.voicetyping.MainActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
-        android:imeSubtypeLocale="az_AZ"
+        android:imeSubtypeLocale=""
+        android:languageTag="und"
         android:imeSubtypeMode="keyboard"
-        android:label="@string/ime_subtype_az" />
+        android:label="@string/ime_subtype_multilingual" />
 </input-method>

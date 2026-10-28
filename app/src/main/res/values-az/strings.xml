@@ -1,0 +1,85 @@
+<resources>
+    <string name="ime_name">VoiceTyping səsli klaviatura</string>
+    <string name="ime_subtype_multilingual">Çoxdilli səsli yazı</string>
+
+    <string name="screen_intro">Gboard silinmir. Səsli yazarkən VoiceTyping klaviaturasını seç; mətn yazıldıqdan sonra əvvəlki klaviaturaya qayıt.</string>
+    <string name="status_ready_title">Hazırdır</string>
+    <string name="status_ready_subtitle">İstənilən standart yazı sahəsində danışa bilərsən.</string>
+    <string name="status_choose_title">Klaviaturanı seç</string>
+    <string name="status_choose_subtitle">Aşağıdakı düymədən VoiceTyping-i aktiv et.</string>
+    <string name="status_setup_title">Hazırlıq lazımdır</string>
+    <string name="status_setup_subtitle">Aşağıdakı addımları tamamla.</string>
+
+    <string name="section_api_key">1. Gemini API açarı</string>
+    <string name="api_key_saved">API açarı bu cihazda şifrəli saxlanır və APK-yə daxil edilmir.</string>
+    <string name="api_key_delete">Açarı sil</string>
+    <string name="api_key_label">Gemini API açarı</string>
+    <string name="api_key_supporting">Açar bu cihazda Android Keystore ilə qorunur.</string>
+    <string name="api_key_save">Yadda saxla</string>
+
+    <string name="section_phone_setup">2. Telefon hazırlığı</string>
+    <string name="setup_microphone_title">Mikrofon</string>
+    <string name="setup_microphone_explanation">Səs yalnız klaviaturadakı düyməyə toxunduqda yazılır.</string>
+    <string name="setup_microphone_action">İcazə ver</string>
+    <string name="setup_ime_title">VoiceTyping klaviaturası</string>
+    <string name="setup_ime_explanation">Android ayarlarında VoiceTyping-i aktiv et. Gboard aktiv qalır.</string>
+    <string name="setup_ime_action">Ayarlara keç</string>
+    <string name="setup_active_title">Aktiv klaviatura</string>
+    <string name="setup_active_explanation">Yazı sahəsində VoiceTyping-i seç. Sonra avtomatik geri qayıda bilərsən.</string>
+    <string name="setup_active_action">Seç</string>
+    <string name="setup_ready">Hazırdır</string>
+    <string name="choose_keyboard">VoiceTyping klaviaturasını seç</string>
+    <string name="change_keyboard">Klaviaturanı dəyiş</string>
+
+    <string name="section_transcription">3. Transkripsiya</string>
+    <string name="language_label">Diktə dili</string>
+    <string name="language_auto">Avtomatik aşkarlama</string>
+    <string name="language_azerbaijani">Azərbaycan dili</string>
+    <string name="language_english">İngilis dili (ABŞ)</string>
+    <string name="language_turkish">Türk dili</string>
+    <string name="language_russian">Rus dili</string>
+    <string name="language_arabic">Ərəb dili (Misir)</string>
+    <string name="mode_label">Yazı rejimi</string>
+    <string name="mode_verbatim">Sözbəsöz</string>
+    <string name="mode_verbatim_description">Doldurucu sözləri, təkrarları və yarımçıq başlanğıcları saxlayır.</string>
+    <string name="mode_smart">Ağıllı yazı</string>
+    <string name="mode_smart_description">Doldurucu sözləri və düzəlişləri təmizləyir, punktuasiya və formatlama əlavə edir.</string>
+    <string name="vocabulary_label">Şəxsi lüğət</string>
+    <string name="vocabulary_supporting">Adlar, brendlər və texniki terminlər. Bu cihazda saxlanır və hər transkripsiya sorğusu ilə göndərilir. Hər sətirdə bir termin, maksimum 100.</string>
+    <string name="transcription_settings_save">Transkripsiya ayarlarını saxla</string>
+    <string name="transcription_settings_saved">Transkripsiya ayarları saxlandı</string>
+
+    <string name="privacy_note">VoiceTyping overlay, Accessibility və clipboard icazəsi istəmir. Səs transkripsiya üçün Gemini-yə göndərilir. Parol xanalarında səsli yazı bloklanır.</string>
+    <string name="message_api_key_saved">API açarı təhlükəsiz yadda saxlandı</string>
+    <string name="message_api_key_invalid">API açarının formatı düzgün deyil</string>
+    <string name="message_api_key_deleted">API açarı silindi</string>
+
+    <string name="ime_ready">Danışmaq üçün toxun</string>
+    <string name="ime_ready_language">Danışmaq üçün toxun · %1$s</string>
+    <string name="ime_connecting">Gemini-yə qoşulur</string>
+    <string name="ime_recording">Səs yazılır — dayandırmaq üçün toxun</string>
+    <string name="ime_processing">Mətn hazırlanır</string>
+    <string name="ime_success">Mətn yazıldı</string>
+    <string name="ime_retry">Yenidən cəhd et</string>
+    <string name="ime_password_blocked">Parol xanasında səsli yazı bloklanır</string>
+    <string name="ime_stop">Dayandır</string>
+    <string name="ime_cancel">Ləğv et</string>
+    <string name="ime_speak">Danış</string>
+    <string name="ime_stop_description">Səs yazısını dayandır</string>
+    <string name="ime_cancel_description">Gemini bağlantısını ləğv et</string>
+    <string name="ime_start_description">Səs yazısını başlat</string>
+    <string name="ime_switch_back">Əvvəlki klaviatura</string>
+    <string name="ime_settings">Ayarlar</string>
+    <string name="error_microphone_permission_settings">Mikrofon icazəsini tətbiqin ayarlarından ver</string>
+    <string name="error_api_key_missing">Gemini API açarını tətbiqdə yadda saxla</string>
+    <string name="error_microphone_permission">Mikrofon icazəsi yoxdur</string>
+    <string name="error_network">Şəbəkə bağlantısını yoxla</string>
+    <string name="error_recording_start">Səs yazısı başladılmadı</string>
+    <string name="error_service_delay">Xidmət gecikdi. Yenidən cəhd et</string>
+    <string name="error_commit">Mətni bu xanaya yazmaq mümkün olmadı</string>
+    <string name="error_silence">Səs eşidilmədi. Yenidən cəhd et</string>
+    <string name="error_api_key_invalid_short">Gemini API açarı yanlışdır</string>
+    <string name="error_quota">Gemini limiti bitib</string>
+    <string name="error_service_unavailable">Gemini hazırda cavab vermir</string>
+    <string name="error_transcription">Transkripsiya alınmadı</string>
+</resources>

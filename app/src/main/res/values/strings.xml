@@ -1,11 +1,86 @@
 <resources>
-    <string name="app_name">VoiceTyping</string>
-    <string name="ime_name">VoiceTyping səsli klaviatura</string>
-    <string name="ime_subtype_az">Azərbaycan dili</string>
-    <string name="ime_ready">Danışmaq üçün toxun</string>
-    <string name="ime_connecting">Gemini-yə qoşulur</string>
-    <string name="ime_recording">Səs yazılır — dayandırmaq üçün toxun</string>
-    <string name="ime_processing">Mətn hazırlanır</string>
-    <string name="ime_switch_back">Gboard-a qayıt</string>
-    <string name="ime_settings">Ayarlar</string>
+    <string name="app_name" translatable="false">VoiceTyping</string>
+    <string name="ime_name">VoiceTyping voice keyboard</string>
+    <string name="ime_subtype_multilingual">Multilingual voice typing</string>
+
+    <string name="screen_intro">Keep Gboard installed. Select VoiceTyping when you want to dictate; it returns to your previous keyboard after inserting the text.</string>
+    <string name="status_ready_title">Ready</string>
+    <string name="status_ready_subtitle">You can dictate in any standard text field.</string>
+    <string name="status_choose_title">Choose the keyboard</string>
+    <string name="status_choose_subtitle">Use the button below to make VoiceTyping active.</string>
+    <string name="status_setup_title">Setup required</string>
+    <string name="status_setup_subtitle">Complete the steps below.</string>
+
+    <string name="section_api_key">1. Gemini API key</string>
+    <string name="api_key_saved">The API key is encrypted on this device and is not included in the APK.</string>
+    <string name="api_key_delete">Delete key</string>
+    <string name="api_key_label">Gemini API key</string>
+    <string name="api_key_supporting">Protected on this device with Android Keystore.</string>
+    <string name="api_key_save">Save</string>
+
+    <string name="section_phone_setup">2. Phone setup</string>
+    <string name="setup_microphone_title">Microphone</string>
+    <string name="setup_microphone_explanation">Audio is recorded only after you tap the keyboard button.</string>
+    <string name="setup_microphone_action">Allow</string>
+    <string name="setup_ime_title">VoiceTyping keyboard</string>
+    <string name="setup_ime_explanation">Enable VoiceTyping in Android settings. Keep Gboard enabled.</string>
+    <string name="setup_ime_action">Open settings</string>
+    <string name="setup_active_title">Active keyboard</string>
+    <string name="setup_active_explanation">Select VoiceTyping in a text field. It can return automatically afterwards.</string>
+    <string name="setup_active_action">Choose</string>
+    <string name="setup_ready">Ready</string>
+    <string name="choose_keyboard">Select VoiceTyping keyboard</string>
+    <string name="change_keyboard">Change keyboard</string>
+
+    <string name="section_transcription">3. Transcription</string>
+    <string name="language_label">Dictation language</string>
+    <string name="language_auto">Automatic detection</string>
+    <string name="language_azerbaijani">Azerbaijani</string>
+    <string name="language_english">English (US)</string>
+    <string name="language_turkish">Turkish</string>
+    <string name="language_russian">Russian</string>
+    <string name="language_arabic">Arabic (Egypt)</string>
+    <string name="mode_label">Writing mode</string>
+    <string name="mode_verbatim">Verbatim</string>
+    <string name="mode_verbatim_description">Keep filler words, repetitions, and false starts.</string>
+    <string name="mode_smart">Smart writing</string>
+    <string name="mode_smart_description">Clean filler words, corrections, punctuation, and formatting.</string>
+    <string name="vocabulary_label">Personal vocabulary</string>
+    <string name="vocabulary_supporting">Names, brands, and technical terms. Stored on this device and sent with each transcription request. One term per line, up to 100.</string>
+    <string name="transcription_settings_save">Save transcription settings</string>
+    <string name="transcription_settings_saved">Transcription settings saved</string>
+
+    <string name="privacy_note">VoiceTyping does not request overlay, Accessibility, or clipboard access. Audio is sent to Gemini for transcription. Voice input is blocked in password fields.</string>
+    <string name="message_api_key_saved">API key saved securely</string>
+    <string name="message_api_key_invalid">The API key format is invalid</string>
+    <string name="message_api_key_deleted">API key deleted</string>
+
+    <string name="ime_ready">Tap to speak</string>
+    <string name="ime_ready_language">Tap to speak · %1$s</string>
+    <string name="ime_connecting">Connecting to Gemini</string>
+    <string name="ime_recording">Recording — tap to stop</string>
+    <string name="ime_processing">Preparing text</string>
+    <string name="ime_success">Text inserted</string>
+    <string name="ime_retry">Try again</string>
+    <string name="ime_password_blocked">Voice typing is blocked in password fields</string>
+    <string name="ime_stop">Stop</string>
+    <string name="ime_cancel">Cancel</string>
+    <string name="ime_speak">Speak</string>
+    <string name="ime_stop_description">Stop voice recording</string>
+    <string name="ime_cancel_description">Cancel the Gemini connection</string>
+    <string name="ime_start_description">Start voice recording</string>
+    <string name="ime_switch_back">Previous keyboard</string>
+    <string name="ime_settings">Settings</string>
+    <string name="error_microphone_permission_settings">Allow microphone access in the app settings</string>
+    <string name="error_api_key_missing">Save your Gemini API key in the app</string>
+    <string name="error_microphone_permission">Microphone permission is missing</string>
+    <string name="error_network">Check your network connection</string>
+    <string name="error_recording_start">Voice recording could not start</string>
+    <string name="error_service_delay">The service took too long. Try again</string>
+    <string name="error_commit">Text could not be inserted into this field</string>
+    <string name="error_silence">No speech was detected. Try again</string>
+    <string name="error_api_key_invalid_short">The Gemini API key is invalid</string>
+    <string name="error_quota">The Gemini quota is exhausted</string>
+    <string name="error_service_unavailable">Gemini is not responding</string>
+    <string name="error_transcription">Transcription failed</string>
 </resources>

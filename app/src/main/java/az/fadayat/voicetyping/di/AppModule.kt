@@ -1,7 +1,9 @@
 package az.fadayat.voicetyping.di
 
 import az.fadayat.voicetyping.data.GeminiTranscriptionRepository
+import az.fadayat.voicetyping.data.SharedPreferencesTranscriptionSettingsRepository
 import az.fadayat.voicetyping.domain.TranscriptionRepository
+import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -21,6 +23,12 @@ abstract class RepositoryModule {
     abstract fun bindTranscriptionRepository(
         implementation: GeminiTranscriptionRepository,
     ): TranscriptionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTranscriptionSettingsRepository(
+        implementation: SharedPreferencesTranscriptionSettingsRepository,
+    ): TranscriptionSettingsRepository
 }
 
 @Module
