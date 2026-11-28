@@ -6,6 +6,9 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -38,6 +41,8 @@ internal class VoiceImeView(
     private val baseHorizontalPadding = dp(14)
     private val baseTopPadding = dp(10)
     private val baseBottomPadding = dp(14)
+    private var lastPreviewRawText: String? = null
+    private var lastPreviewAvailWidth: Int = -1
 
     private val languageChip = createChipButton(onCycleLanguage)
     private val modeChip = createChipButton(onToggleMode)
@@ -52,9 +57,8 @@ internal class VoiceImeView(
     private val previewView = TextView(context).apply {
         setTextColor(palette.textSecondary)
         textSize = 13f
-        minLines = 2
-        maxLines = 3
-        ellipsize = TextUtils.TruncateAt.START
+        minLines = LivePreviewTailFitter.DEFAULT_MAX_LINES
+        maxLines = LivePreviewTailFitter.DEFAULT_MAX_LINES
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(6), dp(12), dp(6))
         background = pillDrawable(palette.chipBg, dp(12f))
@@ -199,6 +203,14 @@ internal class VoiceImeView(
                 topMargin = dp(6)
             },
         )
+        previewView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val rawText = lastPreviewRawText ?: return@addOnLayoutChangeListener
+            if (previewView.visibility != View.VISIBLE) return@addOnLayoutChangeListener
+            val availWidth = previewAvailableWidth()
+            if (availWidth > 0 && availWidth != lastPreviewAvailWidth) {
+                applyFittedLivePreview(rawText)
+            }
+        }
 
         val statusRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -266,9 +278,11 @@ internal class VoiceImeView(
         if (showPreviewStrip) {
             previewView.visibility = View.VISIBLE
             if (state.livePreviewText.isNotBlank()) {
-                previewView.text = state.livePreviewText
+                applyFittedLivePreview(state.livePreviewText)
                 previewView.setTextColor(palette.textPrimary)
             } else {
+                lastPreviewRawText = null
+                lastPreviewAvailWidth = -1
                 previewView.text = context.getString(
                     when (state.isLiveConnected) {
                         true -> R.string.ime_preview_waiting_live
@@ -279,6 +293,8 @@ internal class VoiceImeView(
                 previewView.setTextColor(palette.textMuted)
             }
         } else {
+            lastPreviewRawText = null
+            lastPreviewAvailWidth = -1
             previewView.text = ""
             previewView.visibility = View.GONE
         }
@@ -363,6 +379,45 @@ internal class VoiceImeView(
                 }
             }
         }
+    }
+
+    private fun previewAvailableWidth(): Int =
+        (previewView.width - previewView.compoundPaddingLeft - previewView.compoundPaddingRight)
+            .coerceAtLeast(0)
+
+    private fun applyFittedLivePreview(rawText: String) {
+        val availWidth = previewAvailableWidth()
+        if (rawText == lastPreviewRawText && availWidth == lastPreviewAvailWidth) return
+        lastPreviewRawText = rawText
+        lastPreviewAvailWidth = availWidth
+        val fitted = if (availWidth > 0) {
+            LivePreviewTailFitter.fitTail(rawText) { candidate ->
+                measurePreviewLineStarts(candidate, availWidth)
+            }
+        } else {
+            LivePreviewTailFitter.fallbackTail(rawText)
+        }
+        if (previewView.text.toString() != fitted) {
+            previewView.text = fitted
+        }
+    }
+
+    private fun measurePreviewLineStarts(text: String, availWidth: Int): IntArray {
+        if (text.isEmpty() || availWidth <= 0) return IntArray(0)
+        val textDir = if (previewView.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+            TextDirectionHeuristics.FIRSTSTRONG_RTL
+        } else {
+            TextDirectionHeuristics.FIRSTSTRONG_LTR
+        }
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, previewView.paint, availWidth)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(previewView.lineSpacingExtra, previewView.lineSpacingMultiplier)
+            .setIncludePad(previewView.includeFontPadding)
+            .setBreakStrategy(previewView.breakStrategy)
+            .setHyphenationFrequency(previewView.hyphenationFrequency)
+            .setTextDirection(textDir)
+            .build()
+        return IntArray(layout.lineCount) { lineIndex -> layout.getLineStart(lineIndex) }
     }
 
     private fun statusMessage(state: VoiceImeUiState): String = when (state.phase) {
