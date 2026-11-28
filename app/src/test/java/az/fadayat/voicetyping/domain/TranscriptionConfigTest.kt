@@ -79,10 +79,10 @@ class TranscriptionConfigTest {
     }
 
     @Test
-    fun defaultsEnableCodeSwitchingAutoReturnAndLivePreview() {
+    fun defaultsEnableCodeSwitchingAutoReturnAndKeepLivePreviewOptIn() {
         val defaults = TranscriptionConfig()
         assertTrue(defaults.codeSwitchingEnglish)
         assertTrue(defaults.autoReturnToPreviousKeyboard)
-        assertTrue(defaults.showLivePreview)
+        org.junit.Assert.assertFalse(defaults.showLivePreview)
     }
 }

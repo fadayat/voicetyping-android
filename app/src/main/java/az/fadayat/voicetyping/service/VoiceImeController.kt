@@ -240,6 +240,7 @@ internal class VoiceImeController(
                 language = normalized.language,
                 mode = normalized.mode,
                 codeSwitchingEnglish = normalized.codeSwitchingEnglish,
+                showLivePreview = normalized.showLivePreview,
             )
         }
         val generation = editorGeneration
@@ -281,6 +282,8 @@ internal class VoiceImeController(
         mutableUiState.update {
             it.copy(
                 phase = VoiceImePhase.STARTING_MIC,
+                isLiveConnected = null,
+                lastCommitRoute = null,
                 elapsedSeconds = 0,
                 audioLevel = 0f,
                 livePreviewText = "",
@@ -365,6 +368,22 @@ internal class VoiceImeController(
                     onRecordingSealed = { pcm ->
                         if (generation == editorGeneration && session == sessionGeneration && !passwordField) {
                             currentSessionSealedPcm = pcm
+                        }
+                    },
+                    onLiveStatusChanged = { liveActive ->
+                        scope.launch {
+                            if (generation == editorGeneration && session == sessionGeneration) {
+                                mutableUiState.update { state ->
+                                    if (state.phase == VoiceImePhase.STARTING_MIC ||
+                                        state.phase == VoiceImePhase.RECORDING ||
+                                        state.phase == VoiceImePhase.PROCESSING
+                                    ) {
+                                        state.copy(isLiveConnected = liveActive)
+                                    } else {
+                                        state
+                                    }
+                                }
+                            }
                         }
                     },
                 )
@@ -510,6 +529,7 @@ internal class VoiceImeController(
                 mutableUiState.update {
                     it.copy(
                         phase = VoiceImePhase.SUCCESS,
+                        lastCommitRoute = result.route,
                         audioLevel = 0f,
                         livePreviewText = "",
                         error = null,
@@ -574,6 +594,7 @@ internal class VoiceImeController(
                     language = loaded.language,
                     mode = loaded.mode,
                     codeSwitchingEnglish = loaded.codeSwitchingEnglish,
+                    showLivePreview = loaded.showLivePreview,
                     phase = if (passwordField) VoiceImePhase.PASSWORD_BLOCKED else it.phase,
                 )
             }
@@ -618,6 +639,7 @@ internal class VoiceImeController(
         mutableUiState.update {
             it.copy(
                 phase = if (passwordField) VoiceImePhase.PASSWORD_BLOCKED else VoiceImePhase.IDLE,
+                isLiveConnected = null,
                 elapsedSeconds = 0,
                 audioLevel = 0f,
                 livePreviewText = "",

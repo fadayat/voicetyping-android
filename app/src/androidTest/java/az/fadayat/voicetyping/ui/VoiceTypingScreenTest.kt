@@ -100,6 +100,9 @@ class VoiceTypingScreenTest {
         composeRule.onNodeWithText("Russian").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Smart writing").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("VoiceTyping\nKubernetes").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Live preview while speaking (experimental)")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("4. Quick dictation test").performScrollTo().assertIsDisplayed()
     }
 

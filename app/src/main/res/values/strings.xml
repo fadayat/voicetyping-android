@@ -57,8 +57,8 @@
     <string name="vocabulary_add_tech">Add common tech terms</string>
     <string name="auto_return_title">Auto-return to previous keyboard</string>
     <string name="auto_return_description">Switch back automatically after text is inserted. Turn off to dictate multiple sentences in a row.</string>
-    <string name="live_preview_title">Show live preview</string>
-    <string name="live_preview_description">Display words on the keyboard while you speak when Live streaming is active.</string>
+    <string name="live_preview_title">Live preview while speaking (experimental)</string>
+    <string name="live_preview_description">Shows words on the keyboard in real time using automatic pause detection. May slightly affect accuracy or formatting; turn off anytime for best quality.</string>
     <string name="transcription_settings_save">Save transcription settings</string>
     <string name="transcription_settings_saved">Transcription settings saved</string>
 
@@ -77,8 +77,15 @@
     <string name="ime_connecting">Starting microphone…</string>
     <string name="ime_starting_mic">Starting…</string>
     <string name="ime_recording">Listening</string>
+    <string name="ime_recording_live">Listening · Live</string>
+    <string name="ime_recording_batch">Listening · Batch</string>
     <string name="ime_processing">Preparing text…</string>
     <string name="ime_success">Text inserted</string>
+    <string name="ime_success_live">Text inserted · Live</string>
+    <string name="ime_success_batch">Text inserted · Batch</string>
+    <string name="ime_preview_connecting">Connecting Live stream…</string>
+    <string name="ime_preview_waiting_live">Speak — live words will appear here…</string>
+    <string name="ime_preview_batch_fallback">Live unavailable — full audio will transcribe after Stop</string>
     <string name="ime_retry">Try again</string>
     <string name="ime_retry_last_audio">Retry last audio</string>
     <string name="ime_undo">Undo</string>

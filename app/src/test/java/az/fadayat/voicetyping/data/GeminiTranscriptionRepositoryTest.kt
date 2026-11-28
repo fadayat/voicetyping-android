@@ -86,6 +86,7 @@ class GeminiTranscriptionRepositoryTest {
             repository.transcribe(
                 apiKey = "test-key-with-safe-length",
                 pcmChunks = audioFlow,
+                config = TranscriptionConfig(showLivePreview = true),
                 onLivePreview = { previews += it },
                 onRecordingSealed = { sealedPcm = it },
             )
@@ -165,6 +166,7 @@ class GeminiTranscriptionRepositoryTest {
             liveConnectionFactory = { live }
         }
 
+        val statuses = mutableListOf<Boolean>()
         val result = repository.transcribe(
             apiKey = "test-key-with-safe-length",
             pcmChunks = flowOf(voicedAudio()),
@@ -173,10 +175,12 @@ class GeminiTranscriptionRepositoryTest {
                 mode = TranscriptionMode.VERBATIM,
                 customVocabulary = listOf("VoiceTyping"),
             ),
+            onLiveStatusChanged = { statuses += it },
         ) as TranscriptionResult.Success
 
         assertEquals("Salam backend API", result.text)
         assertEquals(TranscriptionResult.Route.BATCH_FLASH, result.route)
+        assertEquals(listOf(true, false), statuses)
 
         val firstReq = server.takeRequest(1, TimeUnit.SECONDS)!!
         assertEquals("/v1beta/models/gemini-3.5-transcribe:generateContent", firstReq.requestUrl?.encodedPath)

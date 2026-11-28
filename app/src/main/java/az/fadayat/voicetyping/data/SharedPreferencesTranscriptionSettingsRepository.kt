@@ -33,7 +33,7 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
             customVocabulary = vocabulary,
             codeSwitchingEnglish = preferences.getBoolean(CODE_SWITCHING_ENGLISH, true),
             autoReturnToPreviousKeyboard = preferences.getBoolean(AUTO_RETURN_KEYBOARD, true),
-            showLivePreview = preferences.getBoolean(SHOW_LIVE_PREVIEW, true),
+            showLivePreview = preferences.getBoolean(LIVE_STREAMING_PREVIEW, false),
         ).normalized()
     }
 
@@ -48,7 +48,7 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
             .putString(CUSTOM_VOCABULARY, vocabulary.toString())
             .putBoolean(CODE_SWITCHING_ENGLISH, normalized.codeSwitchingEnglish)
             .putBoolean(AUTO_RETURN_KEYBOARD, normalized.autoReturnToPreviousKeyboard)
-            .putBoolean(SHOW_LIVE_PREVIEW, normalized.showLivePreview)
+            .putBoolean(LIVE_STREAMING_PREVIEW, normalized.showLivePreview)
             .apply()
     }
 
@@ -59,6 +59,6 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
         private const val CUSTOM_VOCABULARY = "custom_vocabulary"
         private const val CODE_SWITCHING_ENGLISH = "code_switching_english"
         private const val AUTO_RETURN_KEYBOARD = "auto_return_keyboard"
-        private const val SHOW_LIVE_PREVIEW = "show_live_preview"
+        private const val LIVE_STREAMING_PREVIEW = "live_streaming_preview"
     }
 }

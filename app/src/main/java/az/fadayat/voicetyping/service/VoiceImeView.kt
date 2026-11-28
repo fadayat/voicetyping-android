@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import az.fadayat.voicetyping.R
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
+import az.fadayat.voicetyping.domain.TranscriptionResult
 import java.util.Locale
 
 @SuppressLint("ViewConstructor")
@@ -51,7 +52,8 @@ internal class VoiceImeView(
     private val previewView = TextView(context).apply {
         setTextColor(palette.textSecondary)
         textSize = 13f
-        maxLines = 2
+        minLines = 2
+        maxLines = 3
         ellipsize = TextUtils.TruncateAt.START
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -259,11 +261,23 @@ internal class VoiceImeView(
         modeChip.contentDescription = context.getString(R.string.ime_mode_chip_description, modeChip.text)
         modeChip.isEnabled = !busy
 
-        if (state.livePreviewText.isNotBlank() &&
+        val showPreviewStrip = state.showLivePreview &&
             (state.phase == VoiceImePhase.RECORDING || state.phase == VoiceImePhase.PROCESSING)
-        ) {
-            previewView.text = state.livePreviewText
+        if (showPreviewStrip) {
             previewView.visibility = View.VISIBLE
+            if (state.livePreviewText.isNotBlank()) {
+                previewView.text = state.livePreviewText
+                previewView.setTextColor(palette.textPrimary)
+            } else {
+                previewView.text = context.getString(
+                    when (state.isLiveConnected) {
+                        true -> R.string.ime_preview_waiting_live
+                        false -> R.string.ime_preview_batch_fallback
+                        null -> R.string.ime_preview_connecting
+                    },
+                )
+                previewView.setTextColor(palette.textMuted)
+            }
         } else {
             previewView.text = ""
             previewView.visibility = View.GONE
@@ -357,9 +371,19 @@ internal class VoiceImeView(
             context.getString(state.language.labelResource),
         )
         VoiceImePhase.STARTING_MIC -> context.getString(R.string.ime_connecting)
-        VoiceImePhase.RECORDING -> context.getString(R.string.ime_recording)
+        VoiceImePhase.RECORDING -> when (state.isLiveConnected) {
+            true -> context.getString(R.string.ime_recording_live)
+            false -> context.getString(R.string.ime_recording_batch)
+            null -> context.getString(R.string.ime_recording)
+        }
         VoiceImePhase.PROCESSING -> context.getString(R.string.ime_processing)
-        VoiceImePhase.SUCCESS -> context.getString(R.string.ime_success)
+        VoiceImePhase.SUCCESS -> when (state.lastCommitRoute) {
+            TranscriptionResult.Route.LIVE -> context.getString(R.string.ime_success_live)
+            TranscriptionResult.Route.BATCH_TRANSCRIBE,
+            TranscriptionResult.Route.BATCH_FLASH,
+            -> context.getString(R.string.ime_success_batch)
+            null -> context.getString(R.string.ime_success)
+        }
         VoiceImePhase.PASSWORD_BLOCKED -> context.getString(R.string.ime_password_blocked)
         VoiceImePhase.ERROR -> when (state.error) {
             VoiceImeError.MIC_PERMISSION_SETTINGS -> context.getString(R.string.error_microphone_permission_settings)

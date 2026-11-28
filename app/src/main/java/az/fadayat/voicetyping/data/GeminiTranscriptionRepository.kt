@@ -73,9 +73,17 @@ class GeminiTranscriptionRepository @Inject constructor(
         config: TranscriptionConfig,
         onLivePreview: (String) -> Unit,
         onRecordingSealed: (ByteArray) -> Unit,
+        onLiveStatusChanged: (Boolean) -> Unit,
     ): TranscriptionResult = withContext(ioDispatcher) {
         coroutineScope {
-            transcribeInScope(apiKey, pcmChunks, config.normalized(), onLivePreview, onRecordingSealed)
+            transcribeInScope(
+                apiKey = apiKey,
+                pcmChunks = pcmChunks,
+                config = config.normalized(),
+                onLivePreview = onLivePreview,
+                onRecordingSealed = onRecordingSealed,
+                onLiveStatusChanged = onLiveStatusChanged,
+            )
         }
     }
 
@@ -146,6 +154,7 @@ class GeminiTranscriptionRepository @Inject constructor(
         config: TranscriptionConfig,
         onLivePreview: (String) -> Unit,
         onRecordingSealed: (ByteArray) -> Unit,
+        onLiveStatusChanged: (Boolean) -> Unit,
     ): TranscriptionResult = coroutineScope {
         val recording = ByteArrayOutputStream()
         val queuedAudio = Channel<ByteArray>(MAX_LIVE_QUEUE_CHUNKS)
@@ -179,6 +188,7 @@ class GeminiTranscriptionRepository @Inject constructor(
 
         try {
             var liveAvailable = if (live == null) {
+                onLiveStatusChanged(false)
                 false
             } else {
                 try {
@@ -201,6 +211,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                         activityStarted = activeLive.startActivity()
                     }
                     check(activityStarted) { "Could not start Live activity" }
+                    onLiveStatusChanged(true)
                     true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -211,16 +222,19 @@ class GeminiTranscriptionRepository @Inject constructor(
                         liveAttemptedAndFailed = true
                     }
                     live?.abort()
+                    onLiveStatusChanged(false)
                     false
                 }
             }
 
             for (chunk in queuedAudio) {
                 if (liveQueueOverflowed) {
+                    if (liveAvailable) onLiveStatusChanged(false)
                     liveAvailable = false
                     liveAttemptedAndFailed = true
                     live?.abort()
                 } else if (liveAvailable && live?.sendAudio(chunk) != true) {
+                    onLiveStatusChanged(false)
                     liveAvailable = false
                     liveAttemptedAndFailed = true
                     live?.abort()
@@ -275,6 +289,7 @@ class GeminiTranscriptionRepository @Inject constructor(
             }
 
             if (liveAttemptedAndFailed) {
+                onLiveStatusChanged(false)
                 triggerLiveCooldown()
             }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "az.fadayat.voicetyping"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "3.0.0"
+        versionCode = 10
+        versionName = "3.0.1"
 
         testInstrumentationRunner = "az.fadayat.voicetyping.HiltTestRunner"
         vectorDrawables.useSupportLibrary = true

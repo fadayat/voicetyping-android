@@ -14,6 +14,7 @@ interface TranscriptionRepository {
         config: TranscriptionConfig = TranscriptionConfig(),
         onLivePreview: (String) -> Unit = {},
         onRecordingSealed: (ByteArray) -> Unit = {},
+        onLiveStatusChanged: (Boolean) -> Unit = {},
     ): TranscriptionResult
 
     suspend fun transcribePcm(

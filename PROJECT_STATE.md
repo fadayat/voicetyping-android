@@ -3,7 +3,7 @@
 > **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
 
 - **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
-- **Target version:** `3.0.0` (`versionCode = 9`)
+- **Target version:** `3.0.1` (`versionCode = 10`)
 - **Last updated:** 2026-11-28 (Asia/Baku)
 
 ---
@@ -96,11 +96,12 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 
 ## 5. Verification Summary & Remaining Real-Phone QA
 
-- **Artifact:** `dist/VoiceTyping-Android-v3.0.0.apk` (`versionCode = 9`, `versionName = "3.0.0-debug"`)
-- **SHA-256:** `f5155e0c9ae09ecd9735c1d921374a93a0f72f33cad6a5bf73afc94aab988c22`
+- **Artifact:** `dist/VoiceTyping-Android-v3.0.1.apk` (`versionCode = 10`, `versionName = "3.0.1-debug"`)
+- **SHA-256:** `c9561515761489604d40b60a3b35e5d706859de064d7ce1bce4aab712cad5e0a`
 - **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
-- **Automated Checks:** `44/44` JVM unit tests passed; `6/6` Android 14 emulator tests passed; `lintDebug` and `assembleDebug` succeeded cleanly.
-- **Remaining Manual Real-Device QA:** See Section 4 of [HARNESS.md](HARNESS.md) for testing live microphone capture, real Gemini API key verification, AZ+EN code-switching accuracy, offline RAM retry, and Birbank compatibility on a physical phone.
+- **Automated Checks:** `47/47` JVM unit tests passed; `6/6` Android 14 emulator tests passed; `lintDebug` and `assembleDebug` succeeded cleanly.
+- **v3.0.1 Opt-In Live Preview Mode:** `showLivePreview` now defaults to `false` (stored under `live_streaming_preview`), keeping the high-accuracy Manual VAD (`automatic_activity_detection.disabled = true`) path by default. When enabled, `GeminiLiveConnection` switches to Auto-VAD (`disabled = false`, `silence_duration_ms = 600`) with `audioStreamEnd`, multi-turn VERBATIM append / SMART replacement handling, stable 2-line preview strip, and `Live`/`Batch` status badge in `VoiceImeView`.
+- **Remaining Manual Real-Device QA:** See Section 4 of [HARNESS.md](HARNESS.md) for testing live microphone capture, real Gemini API key verification, opt-in Auto-VAD live preview vs default Manual VAD quality, AZ+EN code-switching accuracy, offline RAM retry, and Birbank compatibility on a physical phone.
 
 ---
 
@@ -118,3 +119,4 @@ If resuming later:
 
 - **2026-11-28 (P0 started):** Created branch `rewrite/v3-core` from `multilingual-v2.1` (`8760999`). Inspected desktop `voicetyping-main` (`google-genai` 2.34.0 wire schemas) and audited all Android source files. Initialized `PROJECT_STATE.md` and `HARNESS.md`.
 - **2026-11-28 (P0–P4 completed):** Rewrote `TranscriptionConfig`, `TranscriptionRepository`, `SharedPreferencesTranscriptionSettingsRepository`, `PcmAudioValidator`, `PcmAudioSource`, `LiveMessageParser`, `GeminiLiveConnection`, `TranscriptExtractor`, `GeminiTranscriptionRepository`, `AppModule`, `VoiceImeController`, `WaveformView`, `VoiceImeView`, `VoiceInputMethodService`, `Theme`, `MainViewModel`, `MainActivity`, and EN/AZ string resources. Verified `44/44` JVM tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.0.apk` audit.
+- **2026-11-28 (v3.0.1 opt-in Auto-VAD live preview):** Kept Manual VAD (`disabled = true`) as the default (`showLivePreview = false`, `live_streaming_preview` key) for top quality, and wired opt-in Auto-VAD (`disabled = false`, `silence_duration_ms = 600`, `audioStreamEnd`) plus `Live`/`Batch` route status indicator and stable preview strip. Verified `47/47` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.1.apk` (`versionCode = 10`).

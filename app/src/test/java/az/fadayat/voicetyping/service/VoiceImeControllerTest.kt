@@ -34,16 +34,24 @@ class VoiceImeControllerTest {
     @Test
     fun happyPathDictationCommitsTextAndSwitchesBackWhenAutoReturnEnabled() = runTest {
         val harness = createHarness(this)
-        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = true)
+        harness.settings.config = TranscriptionConfig(
+            autoReturnToPreviousKeyboard = true,
+            showLivePreview = true,
+        )
         harness.controller.onStartInput(isPassword = false)
         harness.controller.onStartInputView(isPassword = false)
         runCurrent()
+        assertTrue(harness.controller.uiState.value.showLivePreview)
 
         harness.controller.onPrimaryAction()
         runCurrent()
         harness.audioSource.emitStarted()
         runCurrent()
         assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.repository.emitLiveStatus(true)
+        runCurrent()
+        assertEquals(true, harness.controller.uiState.value.isLiveConnected)
 
         harness.audioSource.emitChunk(voicedChunk(), level = 0.6f)
         runCurrent()
@@ -63,6 +71,7 @@ class VoiceImeControllerTest {
 
         assertEquals(listOf("Salam dünya"), harness.committedTexts)
         assertEquals(VoiceImePhase.SUCCESS, harness.controller.uiState.value.phase)
+        assertEquals(TranscriptionResult.Route.LIVE, harness.controller.uiState.value.lastCommitRoute)
         assertFalse(harness.switchedBack)
 
         advanceTimeBy(250L)
@@ -401,12 +410,15 @@ class VoiceImeControllerTest {
         private var transcribeDeferred = CompletableDeferred<TranscriptionResult>()
         private var previewCallback: (String) -> Unit = {}
         private var sealedCallback: (ByteArray) -> Unit = {}
+        private var liveStatusCallback: (Boolean) -> Unit = {}
 
         fun resetDeferred() {
             transcribeDeferred = CompletableDeferred()
         }
 
         fun emitPreview(text: String) = previewCallback(text)
+
+        fun emitLiveStatus(active: Boolean) = liveStatusCallback(active)
 
         fun sealRecording(pcm: ByteArray) = sealedCallback(pcm)
 
@@ -425,9 +437,11 @@ class VoiceImeControllerTest {
             config: TranscriptionConfig,
             onLivePreview: (String) -> Unit,
             onRecordingSealed: (ByteArray) -> Unit,
+            onLiveStatusChanged: (Boolean) -> Unit,
         ): TranscriptionResult {
             previewCallback = onLivePreview
             sealedCallback = onRecordingSealed
+            liveStatusCallback = onLiveStatusChanged
             return transcribeDeferred.await()
         }
 

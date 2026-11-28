@@ -8,7 +8,7 @@ data class TranscriptionConfig(
     val customVocabulary: List<String> = emptyList(),
     val codeSwitchingEnglish: Boolean = true,
     val autoReturnToPreviousKeyboard: Boolean = true,
-    val showLivePreview: Boolean = true,
+    val showLivePreview: Boolean = false,
 ) {
     fun normalized(): TranscriptionConfig = copy(
         customVocabulary = normalizeVocabulary(customVocabulary),

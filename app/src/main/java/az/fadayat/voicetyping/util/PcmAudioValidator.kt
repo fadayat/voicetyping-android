@@ -54,6 +54,24 @@ object PcmAudioValidator {
     }
 
     /**
+     * Fast single-chunk check for voice energy above silence thresholds.
+     */
+    fun hasVoiceActivity(pcm: ByteArray): Boolean {
+        val totalSamples = pcm.size / BYTES_PER_SAMPLE
+        if (totalSamples == 0) return false
+        var peak = 0
+        var sumSquares = 0.0
+        for (index in 0 until totalSamples) {
+            val sample = sampleAt(pcm, index)
+            val absolute = abs(sample)
+            if (absolute > peak) peak = absolute
+            sumSquares += sample.toDouble() * sample.toDouble()
+        }
+        val rms = sqrt(sumSquares / totalSamples)
+        return peak >= MIN_PEAK && rms >= MIN_WINDOW_RMS
+    }
+
+    /**
      * Perceptually compressed normalized audio level in [0f, 1f] for UI waveform rendering.
      */
     fun computeNormalizedLevel(pcm: ByteArray): Float {

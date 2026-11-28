@@ -4,6 +4,7 @@ import android.os.SystemClock
 import az.fadayat.voicetyping.domain.ElapsedClock
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionMode
+import az.fadayat.voicetyping.util.PcmAudioValidator
 import java.io.Closeable
 import java.net.SocketTimeoutException
 import java.util.Base64
@@ -59,6 +60,7 @@ internal class GeminiLiveConnection(
     private val finalizeTimeoutMs: Long = FINALIZE_TIMEOUT_MS,
     private val finishedSettleMs: Long = FINISHED_SETTLE_MS,
     private val chunkSettleMs: Long = CHUNK_SETTLE_MS,
+    private val autoVadIdleSettleMs: Long = AUTO_VAD_IDLE_SETTLE_MS,
 ) : LiveTranscriptionConnection {
     private val opened = CompletableDeferred<Unit>()
     private val configured = CompletableDeferred<Unit>()
@@ -68,12 +70,22 @@ internal class GeminiLiveConnection(
     private val transcriptLock = Any()
     private val committedTranscript = StringBuilder()
     private var latestInterim = ""
+    private var hadCompletedTurn = false
+    private var newTurnBoundary = false
     private val activityEnded = AtomicBoolean(false)
+    private val voicedAudioSinceLastTurnComplete = AtomicBoolean(false)
     private val alive = AtomicBoolean(false)
     private val aborted = AtomicBoolean(false)
     private val onClosedOrFailedRef = AtomicReference<(() -> Unit)?>(null)
     private val previewListenerRef = AtomicReference<((String) -> Unit)?>(null)
     private val lastErrorRef = AtomicReference<Throwable?>(null)
+    internal var onTurnCompleteListener: (() -> Unit)? = null
+
+    @Volatile
+    private var autoVadEnabled = false
+
+    @Volatile
+    private var transcriptionMode = TranscriptionMode.VERBATIM
 
     @Volatile
     private var webSocket: WebSocket? = null
@@ -93,7 +105,11 @@ internal class GeminiLiveConnection(
         config: TranscriptionConfig,
         onClosedOrFailed: () -> Unit,
     ) {
+        val normalized = config.normalized()
+        autoVadEnabled = normalized.showLivePreview
+        transcriptionMode = normalized.mode
         onClosedOrFailedRef.set(onClosedOrFailed)
+
         val request = Request.Builder()
             .url(endpoint)
             .header(API_KEY_HEADER, apiKey)
@@ -109,7 +125,7 @@ internal class GeminiLiveConnection(
                 }
             } ?: throw SocketTimeoutException("Live socket open timed out")
 
-            check(send(setupMessage(config.normalized()))) { "Could not send Live setup" }
+            check(send(setupMessage(normalized))) { "Could not send Live setup" }
 
             withTimeoutOrNull(connectTimeoutMs) {
                 select<Unit> {
@@ -135,6 +151,8 @@ internal class GeminiLiveConnection(
     override fun startActivity(): Boolean {
         if (!isAlive) return false
         activityEnded.set(false)
+        voicedAudioSinceLastTurnComplete.set(false)
+        if (autoVadEnabled) return true
         return send(realtimeMessage("activityStart", JSONObject()))
     }
 
@@ -148,14 +166,23 @@ internal class GeminiLiveConnection(
         val audio = JSONObject()
             .put("data", Base64.getEncoder().encodeToString(pcm))
             .put("mime_type", PCM_MIME_TYPE)
-        return socket.send(
+        val sent = socket.send(
             JSONObject().put("realtime_input", JSONObject().put("audio", audio)).toString(),
         )
+        if (sent && PcmAudioValidator.hasVoiceActivity(pcm)) {
+            voicedAudioSinceLastTurnComplete.set(true)
+        }
+        return sent
     }
 
     override suspend fun finish(): String {
         activityEnded.set(true)
-        check(send(realtimeMessage("activityEnd", JSONObject()))) {
+        val endMessage = if (autoVadEnabled) {
+            realtimeMessage("audioStreamEnd", true)
+        } else {
+            realtimeMessage("activityEnd", JSONObject())
+        }
+        check(send(endMessage)) {
             "Could not finish Live activity"
         }
         return awaitFinalTranscript()
@@ -185,9 +212,10 @@ internal class GeminiLiveConnection(
         var receivedPostEndChunk = false
         var receivedFinishedFlag = false
         while (true) {
+            val canSettlePriorAutoVadTurn = canReusePriorAutoVadTurn()
             val remainingMs = (deadlineMs - clock.elapsedRealtimeMs()).coerceAtLeast(0L)
             if (remainingMs == 0L) {
-                if (receivedPostEndChunk || receivedFinishedFlag) {
+                if (receivedPostEndChunk || receivedFinishedFlag || canSettlePriorAutoVadTurn) {
                     val committed = snapshotCommitted()
                     if (committed.isNotEmpty()) return committed
                 }
@@ -196,6 +224,7 @@ internal class GeminiLiveConnection(
             val waitMs = when {
                 receivedFinishedFlag -> minOf(remainingMs, finishedSettleMs)
                 receivedPostEndChunk -> minOf(remainingMs, chunkSettleMs)
+                canSettlePriorAutoVadTurn -> minOf(remainingMs, autoVadIdleSettleMs)
                 else -> remainingMs
             }.coerceAtLeast(1L)
 
@@ -217,13 +246,20 @@ internal class GeminiLiveConnection(
                     if (event.update.finished) receivedFinishedFlag = true
                 }
                 null -> {
-                    if (receivedPostEndChunk || receivedFinishedFlag) {
+                    if (receivedPostEndChunk || receivedFinishedFlag || canReusePriorAutoVadTurn()) {
                         val committed = snapshotCommitted()
                         if (committed.isNotEmpty()) return committed
                     }
                     throw SocketTimeoutException("Live transcription incomplete")
                 }
             }
+        }
+    }
+
+    private fun canReusePriorAutoVadTurn(): Boolean {
+        if (!autoVadEnabled || voicedAudioSinceLastTurnComplete.get()) return false
+        return synchronized(transcriptLock) {
+            hadCompletedTurn && committedTranscript.isNotBlank()
         }
     }
 
@@ -244,6 +280,10 @@ internal class GeminiLiveConnection(
                 JSONArray(config.customVocabulary),
             )
         }
+        val automaticVad = JSONObject().put("disabled", !config.showLivePreview)
+        if (config.showLivePreview) {
+            automaticVad.put("silence_duration_ms", AUTO_VAD_SILENCE_MS)
+        }
         val setup = JSONObject()
             .put("model", "models/$LIVE_MODEL")
             .put(
@@ -256,15 +296,12 @@ internal class GeminiLiveConnection(
             )
             .put(
                 "realtimeInputConfig",
-                JSONObject().put(
-                    "automatic_activity_detection",
-                    JSONObject().put("disabled", true),
-                ),
+                JSONObject().put("automatic_activity_detection", automaticVad),
             )
         return JSONObject().put("setup", setup)
     }
 
-    private fun realtimeMessage(name: String, value: JSONObject): JSONObject =
+    private fun realtimeMessage(name: String, value: Any): JSONObject =
         JSONObject().put("realtime_input", JSONObject().put(name, value))
 
     private inner class Listener : WebSocketListener() {
@@ -331,6 +368,14 @@ internal class GeminiLiveConnection(
             is LiveMessageParser.Event.FinalTranscript -> {
                 val preview = synchronized(transcriptLock) {
                     if (event.text.isNotEmpty()) {
+                        if (autoVadEnabled && newTurnBoundary) {
+                            if (transcriptionMode == TranscriptionMode.SMART) {
+                                committedTranscript.clear()
+                            } else {
+                                appendTurnSeparatorIfNeededLocked(event.text)
+                            }
+                            newTurnBoundary = false
+                        }
                         committedTranscript.append(event.text)
                     }
                     latestInterim = ""
@@ -349,7 +394,16 @@ internal class GeminiLiveConnection(
             }
             LiveMessageParser.Event.TurnComplete -> {
                 if (!activityEnded.get()) {
-                    fail(IllegalStateException("Live turn completed before recording stopped"))
+                    if (autoVadEnabled) {
+                        synchronized(transcriptLock) {
+                            hadCompletedTurn = true
+                            newTurnBoundary = true
+                        }
+                        voicedAudioSinceLastTurnComplete.set(false)
+                        onTurnCompleteListener?.invoke()
+                    } else {
+                        fail(IllegalStateException("Live turn completed before recording stopped"))
+                    }
                 } else {
                     val finalText = synchronized(transcriptLock) { committedTranscript.toString() }
                     completed.complete(finalText)
@@ -360,15 +414,30 @@ internal class GeminiLiveConnection(
         }
     }
 
+    private fun appendTurnSeparatorIfNeededLocked(nextChunk: String) {
+        if (committedTranscript.isEmpty()) return
+        val lastChar = committedTranscript[committedTranscript.length - 1]
+        val firstChar = nextChunk.first()
+        if (!lastChar.isWhitespace() && !firstChar.isWhitespace() && firstChar !in NO_LEADING_SPACE_CHARS) {
+            committedTranscript.append(' ')
+        }
+    }
+
     private fun buildPreviewLocked(): String {
         val committed = committedTranscript.toString()
+        val committedTrimmed = committed.trim()
         val interim = latestInterim
+        val interimTrimmed = interim.trim()
         return when {
-            interim.isBlank() -> committed.trim()
-            committed.isBlank() -> interim.trim()
+            interimTrimmed.isEmpty() -> committedTrimmed
+            committedTrimmed.isEmpty() -> interimTrimmed
+            transcriptionMode == TranscriptionMode.SMART &&
+                interimTrimmed.startsWith(committedTrimmed) -> interimTrimmed
             committed.last().isWhitespace() || interim.first().isWhitespace() ->
                 (committed + interim).trim()
-            else -> "$committed $interim".trim()
+            interimTrimmed.first() in NO_LEADING_SPACE_CHARS ->
+                committedTrimmed + interimTrimmed
+            else -> "$committedTrimmed $interimTrimmed"
         }
     }
 
@@ -389,7 +458,10 @@ internal class GeminiLiveConnection(
         private const val FINALIZE_TIMEOUT_MS = 4_000L
         private const val FINISHED_SETTLE_MS = 300L
         private const val CHUNK_SETTLE_MS = 900L
+        private const val AUTO_VAD_IDLE_SETTLE_MS = 600L
+        private const val AUTO_VAD_SILENCE_MS = 600
         private const val MAX_OUTBOUND_QUEUE_BYTES = 1_024L * 1_024L
+        private val NO_LEADING_SPACE_CHARS = setOf('.', ',', '!', '?', ':', ';', ')', ']', '}', '…')
         private val DEFAULT_ENDPOINT = HttpUrl.Builder()
             .scheme("https")
             .host("generativelanguage.googleapis.com")

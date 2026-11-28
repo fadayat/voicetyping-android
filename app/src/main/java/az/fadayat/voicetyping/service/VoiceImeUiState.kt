@@ -2,6 +2,7 @@ package az.fadayat.voicetyping.service
 
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
+import az.fadayat.voicetyping.domain.TranscriptionResult
 
 enum class VoiceImePhase {
     IDLE,
@@ -41,6 +42,9 @@ data class VoiceImeUiState(
     val language: TranscriptionLanguage = TranscriptionLanguage.AZERBAIJANI,
     val mode: TranscriptionMode = TranscriptionMode.VERBATIM,
     val codeSwitchingEnglish: Boolean = true,
+    val showLivePreview: Boolean = false,
+    val isLiveConnected: Boolean? = null,
+    val lastCommitRoute: TranscriptionResult.Route? = null,
     val elapsedSeconds: Int = 0,
     val audioLevel: Float = 0f,
     val livePreviewText: String = "",
