@@ -3,7 +3,7 @@
 > **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
 
 - **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
-- **Target version:** `3.0.1` (`versionCode = 10`)
+- **Target version:** `3.0.2` (`versionCode = 11`)
 - **Last updated:** 2026-11-28 (Asia/Baku)
 
 ---
@@ -96,12 +96,14 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 
 ## 5. Verification Summary & Remaining Real-Phone QA
 
-- **Artifact:** `dist/VoiceTyping-Android-v3.0.1.apk` (`versionCode = 10`, `versionName = "3.0.1-debug"`)
-- **SHA-256:** `c9561515761489604d40b60a3b35e5d706859de064d7ce1bce4aab712cad5e0a`
+- **Artifact:** `dist/VoiceTyping-Android-v3.0.2.apk` (`versionCode = 11`, `versionName = "3.0.2-debug"`)
+- **SHA-256:** `08194580951f17fcbaf817e269e309eb37d1e20a8fecd6711eaddb1c9528c845`
 - **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
-- **Automated Checks:** `47/47` JVM unit tests passed; `6/6` Android 14 emulator tests passed; `lintDebug` and `assembleDebug` succeeded cleanly.
-- **v3.0.1 Opt-In Live Preview Mode:** `showLivePreview` now defaults to `false` (stored under `live_streaming_preview`), keeping the high-accuracy Manual VAD (`automatic_activity_detection.disabled = true`) path by default. When enabled, `GeminiLiveConnection` switches to Auto-VAD (`disabled = false`, `silence_duration_ms = 600`) with `audioStreamEnd`, multi-turn VERBATIM append / SMART replacement handling, stable 2-line preview strip, and `Live`/`Batch` status badge in `VoiceImeView`.
-- **Remaining Manual Real-Device QA:** See Section 4 of [HARNESS.md](HARNESS.md) for testing live microphone capture, real Gemini API key verification, opt-in Auto-VAD live preview vs default Manual VAD quality, AZ+EN code-switching accuracy, offline RAM retry, and Birbank compatibility on a physical phone.
+- **Automated Checks:** `48/48` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 820`) with zero `AndroidRuntime` fatal errors.
+- **v3.0.2 Real-Time Live Streaming Deadlock Fix & Unified Manual VAD:**
+  - **Root cause found:** Both `PcmAudioSource` (`flowOn(ioDispatcher)`) and `GeminiTranscriptionRepository.transcribe()` (`withContext(ioDispatcher)`) shared `Dispatchers.IO`, while `transcribeInScope` launched `collectorJob` with `CoroutineStart.UNDISPATCHED`. Kotlin's `flowOn` same-context fast path ran blocking `AudioRecord.read(..., READ_BLOCKING)` inline on the parent coroutine until Stop, stalling `acquirePrepared()` / `connect()` / `sendAudio()` / `onLiveStatusChanged(true)` / live preview on `"Connecting Live stream..."` and forcing Batch fallback for longer recordings.
+  - **Fix applied:** Changed `collectorJob` to default `launch {}` (`CoroutineStart.DEFAULT`), upgraded `liveQueueOverflowed` to `AtomicBoolean`, confined `VoiceImeController.lastLevelDispatchMs` locally inside `startRecording()`, unified Manual VAD (`automatic_activity_detection.disabled = true`) across `showLivePreview = false/true` with cumulative interim prefix deduplication, enforced a single total connect deadline (`4_000ms`), preserved WebSocket close codes/reasons in `lastError`, and added sanitized debug-only `VoiceTypingLive` logs.
+- **Remaining Manual Real-Device QA:** See Section 4 of [HARNESS.md](HARNESS.md) for testing live microphone capture, real Gemini API key verification, `Listening · Live` + real-time interim preview during speech, AZ+EN code-switching accuracy, offline RAM retry, and Birbank compatibility on a physical phone.
 
 ---
 
@@ -120,3 +122,4 @@ If resuming later:
 - **2026-11-28 (P0 started):** Created branch `rewrite/v3-core` from `multilingual-v2.1` (`8760999`). Inspected desktop `voicetyping-main` (`google-genai` 2.34.0 wire schemas) and audited all Android source files. Initialized `PROJECT_STATE.md` and `HARNESS.md`.
 - **2026-11-28 (P0–P4 completed):** Rewrote `TranscriptionConfig`, `TranscriptionRepository`, `SharedPreferencesTranscriptionSettingsRepository`, `PcmAudioValidator`, `PcmAudioSource`, `LiveMessageParser`, `GeminiLiveConnection`, `TranscriptExtractor`, `GeminiTranscriptionRepository`, `AppModule`, `VoiceImeController`, `WaveformView`, `VoiceImeView`, `VoiceInputMethodService`, `Theme`, `MainViewModel`, `MainActivity`, and EN/AZ string resources. Verified `44/44` JVM tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.0.apk` audit.
 - **2026-11-28 (v3.0.1 opt-in Auto-VAD live preview):** Kept Manual VAD (`disabled = true`) as the default (`showLivePreview = false`, `live_streaming_preview` key) for top quality, and wired opt-in Auto-VAD (`disabled = false`, `silence_duration_ms = 600`, `audioStreamEnd`) plus `Live`/`Batch` route status indicator and stable preview strip. Verified `47/47` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.1.apk` (`versionCode = 10`).
+- **2026-11-28 (v3.0.2 real-time Live concurrency fix):** Fixed `CoroutineStart.UNDISPATCHED` + `flowOn(Dispatchers.IO)` thread-hijack deadlock blocking Live WebSocket connect/streaming until Stop, switched `liveQueueOverflowed` to `AtomicBoolean`, localized `VoiceImeController.lastLevelDispatchMs`, unified Manual VAD (`disabled = true`) with cumulative interim deduplication, enforced a single 4s connect deadline, preserved WS close codes/reasons, and added sanitized `VoiceTypingLive` debug logging. Verified `48/48` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.2.apk` (`versionCode = 11`).

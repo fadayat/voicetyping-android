@@ -7,16 +7,22 @@ import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
 import az.fadayat.voicetyping.domain.TranscriptionResult
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -375,6 +381,90 @@ class GeminiTranscriptionRepositoryTest {
 
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
+    }
+
+    @Test
+    fun blockingFlowOnSameIoDispatcherStillStreamsLiveConcurrentlyBeforeStop() = runBlocking {
+        val firstChunkCaptured = CompletableDeferred<Unit>()
+        val allowStop = CountDownLatch(1)
+        val liveConnected = CompletableDeferred<Unit>()
+        val liveStatusTrue = CompletableDeferred<Unit>()
+        val firstLiveAudioSent = CompletableDeferred<Unit>()
+        val previewReceived = CompletableDeferred<Unit>()
+        val sentAudio = Collections.synchronizedList(mutableListOf<ByteArray>())
+        val previews = Collections.synchronizedList(mutableListOf<String>())
+        val statuses = Collections.synchronizedList(mutableListOf<Boolean>())
+
+        lateinit var live: FakeLiveConnection
+        live = FakeLiveConnection(
+            onConnect = {
+                delay(25L)
+                liveConnected.complete(Unit)
+            },
+            onSendAudio = { pcm ->
+                sentAudio += pcm
+                if (sentAudio.size == 1) {
+                    firstLiveAudioSent.complete(Unit)
+                    live.emitPreview("Salam")
+                }
+                true
+            },
+            onFinish = { "Salam dünya" },
+        )
+
+        val repository = GeminiTranscriptionRepository(
+            OkHttpClient(),
+            Dispatchers.IO,
+            ElapsedClock { 1_000L },
+        ).apply {
+            liveConnectionFactory = { live }
+        }
+
+        val firstChunk = voicedAudio()
+        val secondChunk = voicedAudio()
+        // Mimics PcmAudioSource: blocks its Dispatchers.IO worker thread without suspending between reads
+        val blockingCaptureFlow = flow {
+            emit(firstChunk)
+            firstChunkCaptured.complete(Unit)
+            assertTrue("Timed out waiting to release blocked capture", allowStop.await(5, TimeUnit.SECONDS))
+            emit(secondChunk)
+        }.flowOn(Dispatchers.IO)
+
+        val resultJob = async {
+            repository.transcribe(
+                apiKey = "test-key-with-safe-length",
+                pcmChunks = blockingCaptureFlow,
+                config = TranscriptionConfig(showLivePreview = true),
+                onLivePreview = { text ->
+                    previews += text
+                    previewReceived.complete(Unit)
+                },
+                onLiveStatusChanged = { active ->
+                    statuses += active
+                    if (active) liveStatusTrue.complete(Unit)
+                },
+            )
+        }
+
+        try {
+            withTimeout(2_000L) {
+                firstChunkCaptured.await()
+                liveConnected.await()
+                liveStatusTrue.await()
+                firstLiveAudioSent.await()
+                previewReceived.await()
+            }
+            assertEquals("Live must connect, send audio, and emit preview BEFORE capture stops", 1L, allowStop.count)
+        } finally {
+            allowStop.countDown()
+        }
+
+        val result = withTimeout(2_000L) { resultJob.await() } as TranscriptionResult.Success
+        assertEquals("Salam dünya", result.text)
+        assertEquals(TranscriptionResult.Route.LIVE, result.route)
+        assertEquals(2, sentAudio.size)
+        assertEquals(listOf(true), statuses)
+        assertEquals(listOf("Salam"), previews)
     }
 
     private fun voicedAudio(): ByteArray = ByteArray(9_600) { index ->

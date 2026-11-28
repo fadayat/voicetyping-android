@@ -74,7 +74,6 @@ internal class VoiceImeController(
     private var recordTappedAtMs = 0L
     private var micStartedAtMs = 0L
     private var stopRequestedAtMs = 0L
-    private var lastLevelDispatchMs = 0L
 
     fun onStartInput(isPassword: Boolean) {
         editorGeneration++
@@ -276,7 +275,6 @@ internal class VoiceImeController(
         recordTappedAtMs = clock.elapsedRealtimeMs()
         micStartedAtMs = 0L
         stopRequestedAtMs = 0L
-        lastLevelDispatchMs = 0L
         hapticFeedback(ImeHaptic.START_RECORDING)
 
         mutableUiState.update {
@@ -328,6 +326,7 @@ internal class VoiceImeController(
                 )
                 activeAudioHandle = handle
 
+                var lastLevelDispatchMs = 0L
                 val pcmChunks = handle.chunks.map { chunk ->
                     val now = clock.elapsedRealtimeMs()
                     if (now - lastLevelDispatchMs >= LEVEL_THROTTLE_MS) {

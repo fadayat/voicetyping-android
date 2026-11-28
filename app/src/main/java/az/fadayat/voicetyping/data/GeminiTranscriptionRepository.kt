@@ -1,6 +1,8 @@
 package az.fadayat.voicetyping.data
 
 import android.os.SystemClock
+import android.util.Log
+import az.fadayat.voicetyping.BuildConfig
 import az.fadayat.voicetyping.di.IoDispatcher
 import az.fadayat.voicetyping.domain.ApiKeyVerificationResult
 import az.fadayat.voicetyping.domain.ElapsedClock
@@ -15,13 +17,13 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -158,15 +160,15 @@ class GeminiTranscriptionRepository @Inject constructor(
     ): TranscriptionResult = coroutineScope {
         val recording = ByteArrayOutputStream()
         val queuedAudio = Channel<ByteArray>(MAX_LIVE_QUEUE_CHUNKS)
-        var liveQueueOverflowed = false
+        val liveQueueOverflowed = AtomicBoolean(false)
 
-        val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
+        val collectorJob = launch {
             try {
                 pcmChunks.collect { chunk ->
                     if (recording.size() + chunk.size <= MAX_RECORDING_BYTES) {
                         recording.write(chunk)
-                        if (!liveQueueOverflowed && !queuedAudio.trySend(chunk).isSuccess) {
-                            liveQueueOverflowed = true
+                        if (!liveQueueOverflowed.get() && !queuedAudio.trySend(chunk).isSuccess) {
+                            liveQueueOverflowed.set(true)
                             queuedAudio.close()
                         }
                     }
@@ -216,6 +218,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Throwable) {
+                    logLiveFailure("connect", live?.lastError ?: error)
                     if (isAuthError(error)) {
                         liveAuthFailure = true
                     } else {
@@ -228,15 +231,22 @@ class GeminiTranscriptionRepository @Inject constructor(
             }
 
             for (chunk in queuedAudio) {
-                if (liveQueueOverflowed) {
-                    if (liveAvailable) onLiveStatusChanged(false)
-                    liveAvailable = false
-                    liveAttemptedAndFailed = true
+                if (liveQueueOverflowed.get()) {
+                    if (liveAvailable) {
+                        onLiveStatusChanged(false)
+                        liveAvailable = false
+                        liveAttemptedAndFailed = true
+                        logLiveFailure("queue_overflow", IllegalStateException("Live audio queue overflowed"))
+                    }
                     live?.abort()
                 } else if (liveAvailable && live?.sendAudio(chunk) != true) {
                     onLiveStatusChanged(false)
                     liveAvailable = false
                     liveAttemptedAndFailed = true
+                    logLiveFailure(
+                        "send_audio",
+                        live?.lastError ?: IllegalStateException("Live audio send failed"),
+                    )
                     live?.abort()
                 }
             }
@@ -261,7 +271,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                 return@coroutineScope TranscriptionResult.Failure(TranscriptionResult.FailureReason.INVALID_API_KEY)
             }
 
-            if (liveAvailable && !liveQueueOverflowed) {
+            if (liveAvailable && !liveQueueOverflowed.get()) {
                 val activeLive = checkNotNull(live)
                 val liveText = try {
                     activeLive.finish().trim()
@@ -269,6 +279,7 @@ class GeminiTranscriptionRepository @Inject constructor(
                     activeLive.abort()
                     throw cancelled
                 } catch (error: Throwable) {
+                    logLiveFailure("finish", activeLive.lastError ?: error)
                     if (isAuthError(error)) {
                         activeLive.abort()
                         return@coroutineScope TranscriptionResult.Failure(
@@ -284,6 +295,9 @@ class GeminiTranscriptionRepository @Inject constructor(
                         liveText,
                         TranscriptionResult.Route.LIVE,
                     )
+                }
+                if (!liveAttemptedAndFailed) {
+                    logLiveFailure("finish_empty", IllegalStateException("Live finish returned blank text"))
                 }
                 liveAttemptedAndFailed = true
             }
@@ -573,10 +587,14 @@ class GeminiTranscriptionRepository @Inject constructor(
                 onClosedOrFailed = { evictPreparedConnection(action.warmup.connection) },
             )
             connected = action.warmup.connection.isAlive
+            if (!connected) {
+                action.warmup.connection.lastError?.let { logLiveFailure("warmup", it) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
             connected = false
+            logLiveFailure("warmup", action.warmup.connection.lastError ?: error)
         } finally {
             accepted = synchronized(preconnectLock) {
                 if (liveWarmup === action.warmup) {
@@ -674,6 +692,25 @@ class GeminiTranscriptionRepository @Inject constructor(
         }
     }
 
+    private fun logLiveFailure(stage: String, error: Throwable) {
+        if (!BuildConfig.DEBUG) return
+        val code = (error as? LiveApiException)?.code
+        val reason = error.message
+            ?.lineSequence()
+            ?.firstOrNull()
+            ?.trim()
+            ?.replace(KEY_PATTERN, "[REDACTED]")
+            ?.take(MAX_LOG_REASON_CHARS)
+            .orEmpty()
+        val detail = buildString {
+            append("stage=").append(stage)
+            append(" type=").append(error::class.java.simpleName)
+            if (code != null) append(" code=").append(code)
+            if (reason.isNotEmpty()) append(" reason=").append(reason)
+        }
+        Log.w(LIVE_LOG_TAG, detail)
+    }
+
     private fun isAuthError(error: Throwable): Boolean =
         error is LiveApiException && error.code in setOf(401, 403)
 
@@ -716,6 +753,9 @@ class GeminiTranscriptionRepository @Inject constructor(
     }
 
     companion object {
+        private const val LIVE_LOG_TAG = "VoiceTypingLive"
+        private const val MAX_LOG_REASON_CHARS = 160
+        private val KEY_PATTERN = Regex("AIza[0-9A-Za-z_-]{10,}")
         private const val SAMPLE_RATE = 16_000L
         private const val BYTES_PER_SAMPLE = 2L
         private const val MAX_RECORDING_BYTES = 16_000 * 2 * 60 * 7

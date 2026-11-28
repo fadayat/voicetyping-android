@@ -297,38 +297,35 @@ class GeminiLiveConnectionTest {
     }
 
     @Test
-    fun autoVadModeStreamsInterimAndMultiTurnVerbatimWithoutManualActivitySignals() = runBlocking {
-        val received = LinkedBlockingQueue<String>()
-        val previews = mutableListOf<String>()
-        val firstTurnComplete = CompletableDeferred<Unit>()
-        val secondInterimArrived = CompletableDeferred<Unit>()
-        var audioCalls = 0
+    fun livePreviewUsesManualVadAndStreamsInterimHypothesesInSmartAndVerbatimModes() = runBlocking {
+        // Case 1: SMART mode with showLivePreview=true keeps Manual VAD and deduplicates cumulative interims
+        val smartMessages = LinkedBlockingQueue<String>()
+        val smartPreviews = mutableListOf<String>()
+        val smartCumulativePreview = CompletableDeferred<Unit>()
+        var smartAudioCalls = 0
         server.enqueue(
             MockResponse().withWebSocketUpgrade(
                 object : WebSocketListener() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
-                        received += text
+                        smartMessages += text
                         val root = JSONObject(text)
                         when {
                             root.has("setup") -> webSocket.send("""{"setupComplete":{}}""")
                             root.optJSONObject("realtime_input")?.has("audio") == true -> {
-                                audioCalls++
-                                if (audioCalls == 1) {
+                                smartAudioCalls++
+                                if (smartAudioCalls == 1) {
                                     webSocket.send(
-                                        """{"serverContent":{"interimInputTranscription":{"text":"Salam"}}}""",
+                                        """{"serverContent":{"inputTranscription":{"text":"Salam"}}}""",
                                     )
+                                } else if (smartAudioCalls == 2) {
                                     webSocket.send(
-                                        """{"serverContent":{"inputTranscription":{"text":"Salam"},"turnComplete":true}}""",
-                                    )
-                                } else if (audioCalls == 2) {
-                                    webSocket.send(
-                                        """{"serverContent":{"interimInputTranscription":{"text":"dünya"}}}""",
+                                        """{"serverContent":{"interimInputTranscription":{"text":"Salam dünya"}}}""",
                                     )
                                 }
                             }
-                            root.optJSONObject("realtime_input")?.has("audioStreamEnd") == true -> {
+                            root.optJSONObject("realtime_input")?.has("activityEnd") == true -> {
                                 webSocket.send(
-                                    """{"serverContent":{"inputTranscription":{"text":"dünya","finished":true},"turnComplete":true}}""",
+                                    """{"serverContent":{"inputTranscription":{"text":", necəsən","finished":true},"turnComplete":true}}""",
                                 )
                             }
                         }
@@ -340,71 +337,35 @@ class GeminiLiveConnectionTest {
                 },
             ),
         )
-        server.start()
-        val client = OkHttpClient()
-        val connection = GeminiLiveConnection(
-            client = client,
-            clock = ElapsedClock { System.nanoTime() / 1_000_000L },
-            endpoint = server.url("/live"),
-        )
-        connection.setPreviewListener { preview ->
-            previews += preview
-            if (preview == "Salam dünya") secondInterimArrived.complete(Unit)
-        }
-        connection.onTurnCompleteListener = { firstTurnComplete.complete(Unit) }
 
-        connection.connect(
-            "test-key-with-safe-length",
-            TranscriptionConfig(showLivePreview = true, mode = TranscriptionMode.VERBATIM),
-        )
-        assertTrue(connection.startActivity())
-        assertTrue(connection.sendAudio(byteArrayOf(1, 2, 3, 4)))
-        withTimeout(2_000L) { firstTurnComplete.await() }
-        assertTrue(connection.sendAudio(byteArrayOf(5, 6, 7, 8)))
-        withTimeout(2_000L) { secondInterimArrived.await() }
-
-        assertEquals("Salam dünya", connection.finish())
-        connection.close()
-
-        val messages = buildList {
-            while (true) add(received.poll() ?: break)
-        }
-        val setup = messages.map(::JSONObject).first { it.has("setup") }.getJSONObject("setup")
-        val vad = setup.getJSONObject("realtimeInputConfig").getJSONObject("automatic_activity_detection")
-        assertFalse(vad.getBoolean("disabled"))
-        assertEquals(600, vad.getInt("silence_duration_ms"))
-        assertFalse(messages.any { JSONObject(it).optJSONObject("realtime_input")?.has("activityStart") == true })
-        assertFalse(messages.any { JSONObject(it).optJSONObject("realtime_input")?.has("activityEnd") == true })
-        assertTrue(messages.any { JSONObject(it).optJSONObject("realtime_input")?.optBoolean("audioStreamEnd") == true })
-        assertTrue(previews.contains("Salam"))
-        assertTrue(previews.contains("Salam dünya"))
-
-        client.dispatcher.executorService.shutdown()
-        client.connectionPool.evictAll()
-    }
-
-    @Test
-    fun autoVadSmartModeReplacesPreviousTurnInsteadOfDuplicating() = runBlocking {
-        val turnOneDone = CompletableDeferred<Unit>()
-        var audioCalls = 0
+        // Case 2: VERBATIM mode with showLivePreview=true streams interim punctuation without extra spaces
+        val verbatimMessages = LinkedBlockingQueue<String>()
+        val verbatimPreviews = mutableListOf<String>()
+        val verbatimPunctuationPreview = CompletableDeferred<Unit>()
+        var verbatimAudioCalls = 0
         server.enqueue(
             MockResponse().withWebSocketUpgrade(
                 object : WebSocketListener() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
+                        verbatimMessages += text
                         val root = JSONObject(text)
                         when {
                             root.has("setup") -> webSocket.send("""{"setupComplete":{}}""")
                             root.optJSONObject("realtime_input")?.has("audio") == true -> {
-                                audioCalls++
-                                if (audioCalls == 1) {
+                                verbatimAudioCalls++
+                                if (verbatimAudioCalls == 1) {
                                     webSocket.send(
-                                        """{"serverContent":{"inputTranscription":{"text":"Salam."},"turnComplete":true}}""",
+                                        """{"serverContent":{"inputTranscription":{"text":"Salam"}}}""",
+                                    )
+                                } else if (verbatimAudioCalls == 2) {
+                                    webSocket.send(
+                                        """{"serverContent":{"interimInputTranscription":{"text":","}}}""",
                                     )
                                 }
                             }
-                            root.optJSONObject("realtime_input")?.has("audioStreamEnd") == true -> {
+                            root.optJSONObject("realtime_input")?.has("activityEnd") == true -> {
                                 webSocket.send(
-                                    """{"serverContent":{"inputTranscription":{"text":"Salam, bu gün görüşək.","finished":true},"turnComplete":true}}""",
+                                    """{"serverContent":{"inputTranscription":{"text":" dünya","finished":true},"turnComplete":true}}""",
                                 )
                             }
                         }
@@ -416,71 +377,79 @@ class GeminiLiveConnectionTest {
                 },
             ),
         )
+
         server.start()
         val client = OkHttpClient()
-        val connection = GeminiLiveConnection(
+
+        val smartConnection = GeminiLiveConnection(
             client = client,
             clock = ElapsedClock { System.nanoTime() / 1_000_000L },
-            endpoint = server.url("/live"),
+            endpoint = server.url("/live-smart"),
         )
-        connection.onTurnCompleteListener = { turnOneDone.complete(Unit) }
-
-        connection.connect(
+        smartConnection.setPreviewListener { preview ->
+            smartPreviews += preview
+            if (preview == "Salam dünya") smartCumulativePreview.complete(Unit)
+        }
+        smartConnection.connect(
             "test-key-with-safe-length",
             TranscriptionConfig(showLivePreview = true, mode = TranscriptionMode.SMART),
         )
-        assertTrue(connection.startActivity())
-        assertTrue(connection.sendAudio(byteArrayOf(1, 2, 3, 4)))
-        withTimeout(2_000L) { turnOneDone.await() }
-        assertEquals("Salam, bu gün görüşək.", connection.finish())
-        connection.close()
+        assertTrue(smartConnection.startActivity())
+        assertTrue(smartConnection.sendAudio(byteArrayOf(1, 2, 3, 4)))
+        assertTrue(smartConnection.sendAudio(byteArrayOf(5, 6, 7, 8)))
+        withTimeout(2_000L) { smartCumulativePreview.await() }
+        assertEquals("Salam, necəsən", smartConnection.finish())
+        smartConnection.close()
+
+        val smartPayloads = buildList { while (true) add(smartMessages.poll() ?: break) }.map(::JSONObject)
+        val smartSetup = smartPayloads.first { it.has("setup") }.getJSONObject("setup")
+        assertEquals("SMART", smartSetup.getJSONObject("inputAudioTranscription").getString("mode"))
+        val smartVad = smartSetup.getJSONObject("realtimeInputConfig").getJSONObject("automatic_activity_detection")
+        assertTrue(smartVad.getBoolean("disabled"))
+        assertFalse(smartVad.has("silence_duration_ms"))
+        assertTrue(smartPayloads.any { it.optJSONObject("realtime_input")?.has("activityStart") == true })
+        assertTrue(smartPayloads.any { it.optJSONObject("realtime_input")?.has("activityEnd") == true })
+        assertFalse(smartPayloads.any { it.optJSONObject("realtime_input")?.has("audioStreamEnd") == true })
+        assertEquals(listOf("Salam", "Salam dünya"), smartPreviews)
+
+        val verbatimConnection = GeminiLiveConnection(
+            client = client,
+            clock = ElapsedClock { System.nanoTime() / 1_000_000L },
+            endpoint = server.url("/live-verbatim"),
+        )
+        verbatimConnection.setPreviewListener { preview ->
+            verbatimPreviews += preview
+            if (preview == "Salam,") verbatimPunctuationPreview.complete(Unit)
+        }
+        verbatimConnection.connect(
+            "test-key-with-safe-length",
+            TranscriptionConfig(showLivePreview = true, mode = TranscriptionMode.VERBATIM),
+        )
+        assertTrue(verbatimConnection.startActivity())
+        assertTrue(verbatimConnection.sendAudio(byteArrayOf(1, 2, 3, 4)))
+        assertTrue(verbatimConnection.sendAudio(byteArrayOf(5, 6, 7, 8)))
+        withTimeout(2_000L) { verbatimPunctuationPreview.await() }
+        assertEquals("Salam dünya", verbatimConnection.finish())
+        verbatimConnection.close()
+
+        val verbatimSetup = JSONObject(verbatimMessages.poll(2, TimeUnit.SECONDS)!!).getJSONObject("setup")
+        assertEquals("VERBATIM", verbatimSetup.getJSONObject("inputAudioTranscription").getString("mode"))
+        assertTrue(
+            verbatimSetup.getJSONObject("realtimeInputConfig")
+                .getJSONObject("automatic_activity_detection")
+                .getBoolean("disabled"),
+        )
+        assertEquals(listOf("Salam", "Salam,"), verbatimPreviews)
+
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
     }
 
     @Test
-    fun autoVadFinishReusesCompletedTurnWhenIdleAfterPauseButThrowsIfNewSpeechHangs() = runBlocking {
-        val turnDone = CompletableDeferred<Unit>()
-        var sentIdleTurn = false
+    fun connectEnforcesSingleTotalDeadlineAcrossOpenAndSetup() {
         server.enqueue(
             MockResponse().withWebSocketUpgrade(
                 object : WebSocketListener() {
-                    override fun onMessage(webSocket: WebSocket, text: String) {
-                        val root = JSONObject(text)
-                        when {
-                            root.has("setup") -> webSocket.send("""{"setupComplete":{}}""")
-                            root.optJSONObject("realtime_input")?.has("audio") == true && !sentIdleTurn -> {
-                                sentIdleTurn = true
-                                webSocket.send(
-                                    """{"serverContent":{"inputTranscription":{"text":"Hazır cümlə"},"turnComplete":true}}""",
-                                )
-                            }
-                        }
-                    }
-
-                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        webSocket.close(code, reason)
-                    }
-                },
-            ),
-        )
-        var sentHangingTurn = false
-        server.enqueue(
-            MockResponse().withWebSocketUpgrade(
-                object : WebSocketListener() {
-                    override fun onMessage(webSocket: WebSocket, text: String) {
-                        val root = JSONObject(text)
-                        when {
-                            root.has("setup") -> webSocket.send("""{"setupComplete":{}}""")
-                            root.optJSONObject("realtime_input")?.has("audio") == true && !sentHangingTurn -> {
-                                sentHangingTurn = true
-                                webSocket.send(
-                                    """{"serverContent":{"inputTranscription":{"text":"Birinci hissə"},"turnComplete":true}}""",
-                                )
-                            }
-                        }
-                    }
-
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                         webSocket.close(code, reason)
                     }
@@ -490,47 +459,68 @@ class GeminiLiveConnectionTest {
         server.start()
         val client = OkHttpClient()
 
-        // Case 1: Only silence after completed turn -> reuses "Hazır cümlə"
-        val idleConnection = GeminiLiveConnection(
+        var connectionRef: GeminiLiveConnection? = null
+        val connection = GeminiLiveConnection(
             client = client,
-            clock = ElapsedClock { System.nanoTime() / 1_000_000L },
-            endpoint = server.url("/live1"),
-            finalizeTimeoutMs = 1_500L,
-            autoVadIdleSettleMs = 80L,
+            clock = ElapsedClock {
+                if (connectionRef?.isAlive == true) 1_340L else 1_000L
+            },
+            endpoint = server.url("/live"),
+            connectTimeoutMs = 400L,
         )
-        idleConnection.onTurnCompleteListener = { turnDone.complete(Unit) }
-        idleConnection.connect("test-key-with-safe-length", TranscriptionConfig(showLivePreview = true))
-        assertTrue(idleConnection.startActivity())
-        assertTrue(idleConnection.sendAudio(byteArrayOf(1, 2, 3, 4)))
-        withTimeout(2_000L) { turnDone.await() }
-        assertTrue(idleConnection.sendAudio(ByteArray(32))) // digital silence tail
-        assertEquals("Hazır cümlə", idleConnection.finish())
-        idleConnection.close()
+        connectionRef = connection
 
-        // Case 2: Voiced speech sent after completed turn, then server hangs -> throws timeout for Batch fallback
-        val turnDone2 = CompletableDeferred<Unit>()
-        val hangingConnection = GeminiLiveConnection(
-            client = client,
-            clock = ElapsedClock { System.nanoTime() / 1_000_000L },
-            endpoint = server.url("/live2"),
-            finalizeTimeoutMs = 150L,
-            autoVadIdleSettleMs = 50L,
-        )
-        hangingConnection.onTurnCompleteListener = { turnDone2.complete(Unit) }
-        hangingConnection.connect("test-key-with-safe-length", TranscriptionConfig(showLivePreview = true))
-        assertTrue(hangingConnection.startActivity())
-        assertTrue(hangingConnection.sendAudio(byteArrayOf(1, 2, 3, 4)))
-        withTimeout(2_000L) { turnDone2.await() }
-        assertTrue(hangingConnection.sendAudio(byteArrayOf(20, 40, 20, 40))) // voiced trailing speech
-        var threw = false
-        try {
-            hangingConnection.finish()
-        } catch (_: SocketTimeoutException) {
-            threw = true
+        val startedNs = System.nanoTime()
+        val thrown = assertThrows(SocketTimeoutException::class.java) {
+            runBlocking { connection.connect("test-key-with-safe-length", TranscriptionConfig()) }
         }
-        assertTrue("Must throw when new voiced speech after TurnComplete receives no response", threw)
-        hangingConnection.abort()
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
 
+        assertEquals("Live setup timed out", thrown.message)
+        assertTrue(
+            "Setup must use remaining deadline (~60ms) instead of a fresh 400ms timeout, took $elapsedMs ms",
+            elapsedMs < 300L,
+        )
+
+        connection.abort()
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
+    }
+
+    @Test
+    fun serverClosingPreservesCloseCodeAndReasonInLastError() {
+        server.enqueue(
+            MockResponse().withWebSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (JSONObject(text).has("setup")) {
+                            webSocket.close(1007, "Invalid setup field")
+                        }
+                    }
+                },
+            ),
+        )
+        server.start()
+        val client = OkHttpClient()
+        val connection = GeminiLiveConnection(
+            client = client,
+            clock = ElapsedClock { System.nanoTime() / 1_000_000L },
+            endpoint = server.url("/live"),
+        )
+
+        val thrown = assertThrows(IllegalStateException::class.java) {
+            runBlocking { connection.connect("test-key-with-safe-length", TranscriptionConfig()) }
+        }
+
+        val lastErrorMessage = connection.lastError?.message.orEmpty()
+        assertTrue("Expected thrown message to mention 1007, got: ${thrown.message}", thrown.message?.contains("1007") == true)
+        assertTrue("Expected lastError to include close code 1007, got: $lastErrorMessage", lastErrorMessage.contains("1007"))
+        assertTrue(
+            "Expected lastError to include close reason, got: $lastErrorMessage",
+            lastErrorMessage.contains("Invalid setup field"),
+        )
+
+        connection.abort()
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
     }
