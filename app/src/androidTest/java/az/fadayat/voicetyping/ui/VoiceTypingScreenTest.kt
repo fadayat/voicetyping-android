@@ -1,16 +1,16 @@
 package az.fadayat.voicetyping.ui
 
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.LayoutDirection
 import az.fadayat.voicetyping.VoiceTypingScreen
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
@@ -32,7 +32,7 @@ class VoiceTypingScreenTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
                     onClearApiKey = {},
-                    onSaveTranscriptionSettings = {},
+                    onSaveTranscriptionSettings = { _, _ -> },
                     onRequestMicrophone = {},
                     onOpenKeyboardSettings = {},
                     onChooseKeyboard = {},
@@ -41,14 +41,14 @@ class VoiceTypingScreenTest {
         }
 
         composeRule.onNodeWithText(
-            "Keep Gboard installed. Select VoiceTyping when you want to dictate; it returns to your previous keyboard after inserting the text.",
+            "Keep Gboard installed. Select VoiceTyping when you want to dictate; it can return to your previous keyboard automatically after inserting the text.",
         )
             .assertIsDisplayed()
         composeRule.onNodeWithText("Select VoiceTyping keyboard").assertIsNotEnabled()
     }
 
     @Test
-    fun keyboardButtonEnabledWhenSetupIsComplete() {
+    fun keyboardButtonEnabledAndVerifyKeyVisibleWhenSetupIsComplete() {
         composeRule.setContent {
             VoiceTypingTheme {
                 VoiceTypingScreen(
@@ -56,11 +56,12 @@ class VoiceTypingScreenTest {
                         hasApiKey = true,
                         hasMicrophonePermission = true,
                         isImeEnabled = true,
+                        apiKeyVerificationState = ApiKeyVerificationState.VALID,
                     ),
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
                     onClearApiKey = {},
-                    onSaveTranscriptionSettings = {},
+                    onSaveTranscriptionSettings = { _, _ -> },
                     onRequestMicrophone = {},
                     onOpenKeyboardSettings = {},
                     onChooseKeyboard = {},
@@ -68,11 +69,13 @@ class VoiceTypingScreenTest {
             }
         }
 
+        composeRule.onNodeWithText("Verify key").assertIsDisplayed()
+        composeRule.onNodeWithText("Key verified and ready").assertIsDisplayed()
         composeRule.onNodeWithText("Select VoiceTyping keyboard").assertIsEnabled()
     }
 
     @Test
-    fun displaysSavedMultilingualTranscriptionSettings() {
+    fun displaysSavedMultilingualTranscriptionSettingsAndTestBox() {
         composeRule.setContent {
             VoiceTypingTheme {
                 VoiceTypingScreen(
@@ -86,7 +89,7 @@ class VoiceTypingScreenTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
                     onClearApiKey = {},
-                    onSaveTranscriptionSettings = {},
+                    onSaveTranscriptionSettings = { _, _ -> },
                     onRequestMicrophone = {},
                     onOpenKeyboardSettings = {},
                     onChooseKeyboard = {},
@@ -97,6 +100,7 @@ class VoiceTypingScreenTest {
         composeRule.onNodeWithText("Russian").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Smart writing").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("VoiceTyping\nKubernetes").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("4. Quick dictation test").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -113,7 +117,7 @@ class VoiceTypingScreenTest {
                         snackbarHostState = remember { SnackbarHostState() },
                         onSaveApiKey = {},
                         onClearApiKey = {},
-                        onSaveTranscriptionSettings = {},
+                        onSaveTranscriptionSettings = { _, _ -> },
                         onRequestMicrophone = {},
                         onOpenKeyboardSettings = {},
                         onChooseKeyboard = {},

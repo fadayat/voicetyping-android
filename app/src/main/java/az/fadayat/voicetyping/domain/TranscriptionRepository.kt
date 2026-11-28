@@ -12,9 +12,30 @@ interface TranscriptionRepository {
         apiKey: String,
         pcmChunks: Flow<ByteArray>,
         config: TranscriptionConfig = TranscriptionConfig(),
+        onLivePreview: (String) -> Unit = {},
+        onRecordingSealed: (ByteArray) -> Unit = {},
     ): TranscriptionResult
 
+    suspend fun transcribePcm(
+        apiKey: String,
+        pcm: ByteArray,
+        config: TranscriptionConfig = TranscriptionConfig(),
+    ): TranscriptionResult
+
+    suspend fun verifyApiKey(apiKey: String): ApiKeyVerificationResult
+
+    fun resetLiveCooldown()
+
     fun releasePrepared()
+}
+
+enum class ApiKeyVerificationResult {
+    VALID,
+    INVALID_KEY,
+    QUOTA_EXCEEDED,
+    NETWORK_ERROR,
+    SERVICE_UNAVAILABLE,
+    UNKNOWN,
 }
 
 sealed interface TranscriptionResult {
@@ -27,7 +48,8 @@ sealed interface TranscriptionResult {
 
     enum class Route {
         LIVE,
-        BATCH,
+        BATCH_TRANSCRIBE,
+        BATCH_FLASH,
     }
 
     enum class FailureReason {

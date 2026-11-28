@@ -34,6 +34,9 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
             language = TranscriptionLanguage.ARABIC,
             mode = TranscriptionMode.SMART,
             customVocabulary = listOf("VoiceTyping", "BigQuery"),
+            codeSwitchingEnglish = false,
+            autoReturnToPreviousKeyboard = false,
+            showLivePreview = false,
         )
 
         repository.save(expected)
@@ -42,7 +45,7 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
     }
 
     @Test
-    fun defaultsToAzerbaijaniVerbatimForExistingUsers() {
+    fun defaultsToAzerbaijaniVerbatimWithV3EnhancementsForExistingUsers() {
         assertEquals(TranscriptionConfig(), repository.get())
     }
 

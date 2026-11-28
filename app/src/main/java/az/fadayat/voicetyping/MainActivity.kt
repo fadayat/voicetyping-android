@@ -38,12 +38,14 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
+import az.fadayat.voicetyping.ui.ApiKeyVerificationState
 import az.fadayat.voicetyping.ui.MainUiEvent
 import az.fadayat.voicetyping.ui.MainUiState
 import az.fadayat.voicetyping.ui.MainViewModel
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     snackbarHostState = snackbarHostState,
                     onSaveApiKey = viewModel::saveApiKey,
                     onClearApiKey = viewModel::clearApiKey,
+                    onVerifyApiKey = viewModel::verifyApiKey,
                     onSaveTranscriptionSettings = viewModel::saveTranscriptionSettings,
                     onRequestMicrophone = {
                         microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -122,29 +126,48 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceTypingScreen(
     state: MainUiState,
     snackbarHostState: SnackbarHostState,
     onSaveApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
-    onSaveTranscriptionSettings: (TranscriptionConfig) -> Unit,
+    onSaveTranscriptionSettings: (TranscriptionConfig, Boolean) -> Unit,
     onRequestMicrophone: () -> Unit,
     onOpenKeyboardSettings: () -> Unit,
     onChooseKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
+    onVerifyApiKey: () -> Unit = {},
 ) {
     var apiKey by rememberSaveable { mutableStateOf("") }
+    var testDictationText by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable(state.transcriptionConfig.language) {
         mutableStateOf(state.transcriptionConfig.language)
     }
     var mode by rememberSaveable(state.transcriptionConfig.mode) {
         mutableStateOf(state.transcriptionConfig.mode)
     }
+    var codeSwitchingEnglish by rememberSaveable(state.transcriptionConfig.codeSwitchingEnglish) {
+        mutableStateOf(state.transcriptionConfig.codeSwitchingEnglish)
+    }
+    var autoReturnKeyboard by rememberSaveable(state.transcriptionConfig.autoReturnToPreviousKeyboard) {
+        mutableStateOf(state.transcriptionConfig.autoReturnToPreviousKeyboard)
+    }
+    var showLivePreview by rememberSaveable(state.transcriptionConfig.showLivePreview) {
+        mutableStateOf(state.transcriptionConfig.showLivePreview)
+    }
     var vocabulary by rememberSaveable(state.transcriptionConfig.customVocabulary) {
         mutableStateOf(state.transcriptionConfig.customVocabulary.joinToString("\n"))
     }
+
+    fun currentConfigSnapshot(): TranscriptionConfig = TranscriptionConfig(
+        language = language,
+        mode = mode,
+        customVocabulary = vocabulary.lines(),
+        codeSwitchingEnglish = codeSwitchingEnglish,
+        autoReturnToPreviousKeyboard = autoReturnKeyboard,
+        showLivePreview = showLivePreview,
+    ).normalized()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -178,8 +201,28 @@ fun VoiceTypingScreen(
             SectionCard(title = stringResource(R.string.section_api_key)) {
                 if (state.hasApiKey) {
                     Text(stringResource(R.string.api_key_saved))
-                    TextButton(onClick = onClearApiKey) {
-                        Text(stringResource(R.string.api_key_delete))
+                    ApiKeyVerificationBadge(state.apiKeyVerificationState)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = onVerifyApiKey,
+                            enabled = state.apiKeyVerificationState != ApiKeyVerificationState.VERIFYING,
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (state.apiKeyVerificationState == ApiKeyVerificationState.VERIFYING) {
+                                        R.string.api_key_verifying
+                                    } else {
+                                        R.string.api_key_verify
+                                    },
+                                ),
+                            )
+                        }
+                        TextButton(onClick = onClearApiKey) {
+                            Text(stringResource(R.string.api_key_delete))
+                        }
                     }
                 } else {
                     OutlinedTextField(
@@ -246,8 +289,28 @@ fun VoiceTypingScreen(
             SectionCard(title = stringResource(R.string.section_transcription)) {
                 LanguageSelector(
                     selected = language,
-                    onSelected = { language = it },
+                    onSelected = { selected ->
+                        language = selected
+                        onSaveTranscriptionSettings(
+                            currentConfigSnapshot().copy(language = selected),
+                            false,
+                        )
+                    },
                 )
+                if (language != TranscriptionLanguage.AUTO && language != TranscriptionLanguage.ENGLISH) {
+                    ToggleRow(
+                        title = stringResource(R.string.code_switching_title),
+                        description = stringResource(R.string.code_switching_description),
+                        checked = codeSwitchingEnglish,
+                        onCheckedChange = { enabled ->
+                            codeSwitchingEnglish = enabled
+                            onSaveTranscriptionSettings(
+                                currentConfigSnapshot().copy(codeSwitchingEnglish = enabled),
+                                false,
+                            )
+                        },
+                    )
+                }
                 Text(
                     text = stringResource(R.string.mode_label),
                     style = MaterialTheme.typography.labelLarge,
@@ -256,31 +319,92 @@ fun VoiceTypingScreen(
                     ModeOption(
                         mode = candidate,
                         selected = mode == candidate,
-                        onClick = { mode = candidate },
+                        onClick = {
+                            mode = candidate
+                            onSaveTranscriptionSettings(
+                                currentConfigSnapshot().copy(mode = candidate),
+                                false,
+                            )
+                        },
                     )
                 }
                 OutlinedTextField(
                     value = vocabulary,
                     onValueChange = { vocabulary = it },
                     label = { Text(stringResource(R.string.vocabulary_label)) },
-                    supportingText = { Text(stringResource(R.string.vocabulary_supporting)) },
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (mode == TranscriptionMode.SMART) {
+                                    R.string.vocabulary_supporting_smart_note
+                                } else {
+                                    R.string.vocabulary_supporting
+                                },
+                            ),
+                        )
+                    },
                     minLines = 3,
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                TextButton(
+                    onClick = {
+                        val merged = TranscriptionConfig.normalizeVocabulary(
+                            vocabulary.lines() + TranscriptionConfig.SUGGESTED_TECH_VOCABULARY,
+                        )
+                        vocabulary = merged.joinToString("\n")
+                    },
+                ) {
+                    Text(stringResource(R.string.vocabulary_add_tech))
+                }
+                ToggleRow(
+                    title = stringResource(R.string.auto_return_title),
+                    description = stringResource(R.string.auto_return_description),
+                    checked = autoReturnKeyboard,
+                    onCheckedChange = { enabled ->
+                        autoReturnKeyboard = enabled
+                        onSaveTranscriptionSettings(
+                            currentConfigSnapshot().copy(autoReturnToPreviousKeyboard = enabled),
+                            false,
+                        )
+                    },
+                )
+                ToggleRow(
+                    title = stringResource(R.string.live_preview_title),
+                    description = stringResource(R.string.live_preview_description),
+                    checked = showLivePreview,
+                    onCheckedChange = { enabled ->
+                        showLivePreview = enabled
+                        onSaveTranscriptionSettings(
+                            currentConfigSnapshot().copy(showLivePreview = enabled),
+                            false,
+                        )
+                    },
+                )
                 Button(
                     onClick = {
-                        onSaveTranscriptionSettings(
-                            TranscriptionConfig(
-                                language = language,
-                                mode = mode,
-                                customVocabulary = vocabulary.lines(),
-                            ).normalized(),
-                        )
+                        onSaveTranscriptionSettings(currentConfigSnapshot(), true)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.transcription_settings_save))
+                }
+            }
+
+            SectionCard(title = stringResource(R.string.section_test_box)) {
+                OutlinedTextField(
+                    value = testDictationText,
+                    onValueChange = { testDictationText = it },
+                    label = { Text(stringResource(R.string.test_box_label)) },
+                    placeholder = { Text(stringResource(R.string.test_box_placeholder)) },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (testDictationText.isNotEmpty()) {
+                    TextButton(onClick = { testDictationText = "" }) {
+                        Text(stringResource(R.string.test_box_clear))
+                    }
                 }
             }
 
@@ -290,6 +414,59 @@ fun VoiceTypingScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun ApiKeyVerificationBadge(state: ApiKeyVerificationState) {
+    val message = when (state) {
+        ApiKeyVerificationState.IDLE -> return
+        ApiKeyVerificationState.VERIFYING -> stringResource(R.string.api_key_verifying)
+        ApiKeyVerificationState.VALID -> stringResource(R.string.api_key_status_valid)
+        ApiKeyVerificationState.INVALID_KEY -> stringResource(R.string.error_api_key_invalid_short)
+        ApiKeyVerificationState.QUOTA_EXCEEDED -> stringResource(R.string.error_quota)
+        ApiKeyVerificationState.NETWORK_ERROR -> stringResource(R.string.error_network)
+        ApiKeyVerificationState.SERVICE_UNAVAILABLE -> stringResource(R.string.error_service_unavailable)
+        ApiKeyVerificationState.UNKNOWN_ERROR -> stringResource(R.string.api_key_status_unknown)
+    }
+    val color = when (state) {
+        ApiKeyVerificationState.VALID -> MaterialTheme.colorScheme.primary
+        ApiKeyVerificationState.VERIFYING -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.error
+    }
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Medium,
+        color = color,
+    )
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }
 
@@ -313,7 +490,7 @@ private fun LanguageSelector(
             label = { Text(stringResource(R.string.language_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
-                .menuAnchor()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth(),
         )
         ExposedDropdownMenu(
@@ -474,7 +651,8 @@ private fun VoiceTypingScreenPreview() {
             snackbarHostState = remember { SnackbarHostState() },
             onSaveApiKey = {},
             onClearApiKey = {},
-            onSaveTranscriptionSettings = {},
+            onVerifyApiKey = {},
+            onSaveTranscriptionSettings = { _, _ -> },
             onRequestMicrophone = {},
             onOpenKeyboardSettings = {},
             onChooseKeyboard = {},

@@ -1,6 +1,7 @@
 package az.fadayat.voicetyping.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TranscriptionConfigTest {
@@ -43,5 +44,45 @@ class TranscriptionConfigTest {
         assertEquals("tr-TR", TranscriptionLanguage.TURKISH.languageCode)
         assertEquals("ru-RU", TranscriptionLanguage.RUSSIAN.languageCode)
         assertEquals("ar-EG", TranscriptionLanguage.ARABIC.languageCode)
+    }
+
+    @Test
+    fun effectiveLanguageCodesIncludeEnglishWhenCodeSwitchingEnabled() {
+        assertEquals(
+            listOf("az-AZ", "en-US"),
+            TranscriptionConfig(
+                language = TranscriptionLanguage.AZERBAIJANI,
+                codeSwitchingEnglish = true,
+            ).effectiveLanguageCodes(),
+        )
+        assertEquals(
+            listOf("az-AZ"),
+            TranscriptionConfig(
+                language = TranscriptionLanguage.AZERBAIJANI,
+                codeSwitchingEnglish = false,
+            ).effectiveLanguageCodes(),
+        )
+        assertEquals(
+            listOf("en-US"),
+            TranscriptionConfig(
+                language = TranscriptionLanguage.ENGLISH,
+                codeSwitchingEnglish = true,
+            ).effectiveLanguageCodes(),
+        )
+        assertEquals(
+            emptyList<String>(),
+            TranscriptionConfig(
+                language = TranscriptionLanguage.AUTO,
+                codeSwitchingEnglish = true,
+            ).effectiveLanguageCodes(),
+        )
+    }
+
+    @Test
+    fun defaultsEnableCodeSwitchingAutoReturnAndLivePreview() {
+        val defaults = TranscriptionConfig()
+        assertTrue(defaults.codeSwitchingEnglish)
+        assertTrue(defaults.autoReturnToPreviousKeyboard)
+        assertTrue(defaults.showLivePreview)
     }
 }

@@ -1,7 +1,11 @@
 package az.fadayat.voicetyping.di
 
+import android.os.SystemClock
+import az.fadayat.voicetyping.data.AudioCaptureSource
 import az.fadayat.voicetyping.data.GeminiTranscriptionRepository
+import az.fadayat.voicetyping.data.PcmAudioSource
 import az.fadayat.voicetyping.data.SharedPreferencesTranscriptionSettingsRepository
+import az.fadayat.voicetyping.domain.ElapsedClock
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
 import dagger.Binds
@@ -29,6 +33,12 @@ abstract class RepositoryModule {
     abstract fun bindTranscriptionSettingsRepository(
         implementation: SharedPreferencesTranscriptionSettingsRepository,
     ): TranscriptionSettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAudioCaptureSource(
+        implementation: PcmAudioSource,
+    ): AudioCaptureSource
 }
 
 @Module
@@ -44,11 +54,15 @@ object PlatformModule {
 
     @Provides
     @Singleton
+    fun provideElapsedClock(): ElapsedClock = ElapsedClock(SystemClock::elapsedRealtime)
+
+    @Provides
+    @Singleton
     fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(90, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
         .build()
 }

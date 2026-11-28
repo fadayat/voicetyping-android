@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PcmAudioValidatorTest {
@@ -24,15 +25,35 @@ class PcmAudioValidatorTest {
     }
 
     @Test
-    fun acceptsVoicedPcm() {
-        val samples = ShortArray(8_000) { index ->
-            (sin(index / 10.0) * 2_000).toInt().toShort()
+    fun acceptsQuietVoicedPcm() {
+        val pcm = sineWavePcm(sampleCount = 8_000, amplitude = 120)
+        assertEquals(PcmAudioValidator.Result.VALID, PcmAudioValidator.validate(pcm))
+    }
+
+    @Test
+    fun acceptsShortSpeechSurroundedByLongSilence() {
+        val leadingSilence = ByteArray(16_000 * 2 * 2) // 2s silence
+        val spokenBurst = sineWavePcm(sampleCount = 4_800, amplitude = 300) // 300ms quiet speech
+        val trailingSilence = ByteArray(16_000 * 2) // 1s silence
+        val combined = leadingSilence + spokenBurst + trailingSilence
+
+        assertEquals(PcmAudioValidator.Result.VALID, PcmAudioValidator.validate(combined))
+    }
+
+    @Test
+    fun computesBoundedPerceptualAudioLevel() {
+        assertEquals(0f, PcmAudioValidator.computeNormalizedLevel(ByteArray(1_600)))
+        val level = PcmAudioValidator.computeNormalizedLevel(sineWavePcm(sampleCount = 800, amplitude = 1_500))
+        assertTrue(level in 0.05f..1.0f)
+    }
+
+    private fun sineWavePcm(sampleCount: Int, amplitude: Int): ByteArray {
+        val samples = ShortArray(sampleCount) { index ->
+            (sin(index / 10.0) * amplitude).toInt().toShort()
         }
-        val pcm = ByteBuffer.allocate(samples.size * 2)
+        return ByteBuffer.allocate(samples.size * 2)
             .order(ByteOrder.LITTLE_ENDIAN)
             .apply { samples.forEach(::putShort) }
             .array()
-
-        assertEquals(PcmAudioValidator.Result.VALID, PcmAudioValidator.validate(pcm))
     }
 }

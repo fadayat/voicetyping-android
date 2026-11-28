@@ -6,14 +6,37 @@ data class TranscriptionConfig(
     val language: TranscriptionLanguage = TranscriptionLanguage.AZERBAIJANI,
     val mode: TranscriptionMode = TranscriptionMode.VERBATIM,
     val customVocabulary: List<String> = emptyList(),
+    val codeSwitchingEnglish: Boolean = true,
+    val autoReturnToPreviousKeyboard: Boolean = true,
+    val showLivePreview: Boolean = true,
 ) {
     fun normalized(): TranscriptionConfig = copy(
         customVocabulary = normalizeVocabulary(customVocabulary),
     )
 
+    fun effectiveLanguageCodes(): List<String> {
+        val primary = language.languageCode ?: return emptyList()
+        if (language == TranscriptionLanguage.ENGLISH) return listOf(primary)
+        return if (codeSwitchingEnglish) listOf(primary, ENGLISH_CODE) else listOf(primary)
+    }
+
     companion object {
         const val MAX_VOCABULARY_TERMS = 100
         private const val MAX_TERM_LENGTH = 100
+        private const val ENGLISH_CODE = "en-US"
+
+        val SUGGESTED_TECH_VOCABULARY: List<String> = listOf(
+            "API",
+            "GitHub",
+            "Docker",
+            "Python",
+            "Linux",
+            "Android",
+            "Gemini",
+            "backend",
+            "frontend",
+            "fallback",
+        )
 
         fun normalizeVocabulary(values: Iterable<String>): List<String> {
             val seen = mutableSetOf<String>()

@@ -24,20 +24,35 @@ class TranscriptExtractorTest {
     }
 
     @Test
-    fun extractsTextFromInteractionOutputs() {
-        val response = """
+    fun extractsDedicatedAudioTranscriptionFromGenerateContent() {
+        val camel = """
             {
-              "outputs": [
-                {"type": "text", "text": "Alternativ cavab"}
-              ]
+              "candidates": [{
+                "content": {
+                  "parts": [{"audioTranscription":{"text":"Salam API dünyası"}}]
+                }
+              }]
+            }
+        """.trimIndent()
+        val snake = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [
+                    {"audio_transcription":{"text":"Birinci hissə"}},
+                    {"audio_transcription":{"text":"İkinci hissə"}}
+                  ]
+                }
+              }]
             }
         """.trimIndent()
 
-        assertEquals("Alternativ cavab", TranscriptExtractor.fromInteraction(response))
+        assertEquals("Salam API dünyası", TranscriptExtractor.fromGenerateContent(camel))
+        assertEquals("Birinci hissə\nİkinci hissə", TranscriptExtractor.fromGenerateContent(snake))
     }
 
     @Test
-    fun joinsTextPartsAndTrimsOuterQuotes() {
+    fun joinsTextPartsAndTrimsMatchingOuterQuotes() {
         val response = """
             {
               "candidates": [{

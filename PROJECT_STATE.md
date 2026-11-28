@@ -1,0 +1,120 @@
+# VoiceTyping Android — Project State & v3.0.0 Rewrite Blueprint
+
+> **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
+
+- **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
+- **Target version:** `3.0.0` (`versionCode = 9`)
+- **Last updated:** 2026-11-28 (Asia/Baku)
+
+---
+
+## 1. Architectural Decision: Why In-Place Core Rewrite (Instead of a Brand-New App)
+
+We evaluated whether to discard the project or fix it in place. Creating a completely new app was rejected because:
+1. **Working Security & IME Foundation:** `v2.0+` already established the clean `InputMethodService` architecture (`INTERNET` + `RECORD_AUDIO` only — no overlay, no Accessibility service, no clipboard abuse, no reading existing editor contents), resolving Play Protect / banking-app (Birbank) conflicts.
+2. **Continuity for Existing Installs:** Keeping `applicationId = "az.fadayat.voicetyping"` (and `.debug` suffix) preserves the user's Android Keystore AES-GCM encrypted Gemini API key (`SecureApiKeyStore`) and SharedPreferences settings across APK updates.
+3. **Reusable Verified Utilities:** `SecureApiKeyStore`, `EditorSecurity`, `WavEncoder`, Hilt DI scaffolding, Compose Material 3 theme foundation, and Gradle/CI setup are sound.
+
+However, the **audio capture pipeline, Gemini Live & Batch networking, fallback strategy, IME state machine/lifecycle, and IME UI** had deep concurrency, truncation, timeout, and API-schema flaws. Therefore, we keep the outer shell/package/security boundary and **rewrite the core engine, controller, and UI cleanly from scratch**.
+
+---
+
+## 2. Root-Cause Audit of v2.0.2 / v2.1 Failures ("Donur, pis nəticə verir")
+
+| # | Symptom Reported | Exact Root Cause in v2.0.2 / v2.1 | v3.0.0 Fix |
+|---|---|---|---|
+| **1** | **UI / Session freezes on network stall** | `GeminiTranscriptionRepository` used blocking `call.execute()` in Batch fallback, ignoring coroutine cancellation and stalling IO/teardown up to 20s. | Non-blocking `suspendCancellableCoroutine` around `OkHttpClient.newCall().enqueue()` that calls `call.cancel()` immediately on cancellation. |
+| **2** | **Mic lockups (`Audio capture is already active`) & random freezes on fast stop/restart** | `PcmAudioSource.stop()` called `AudioRecord.stop()` synchronously on the Main thread while `AudioRecord.read()` blocked on IO; `sessionJob?.cancel()` did not serialize `AudioRecord.release()`. | Mutex-serialized mic lifecycle (`captureMutex`), single-thread ownership of `AudioRecord.start/stop/release` on IO dispatcher, non-blocking atomic stop/cancel signals, `AudioManager` transient exclusive audio focus, `NoiseSuppressor` + `AutomaticGainControl` when available. |
+| **3** | **Random interruption of a new recording** | `VoiceInputMethodService.stopRecording()` spawned an untracked 30s watchdog coroutine without checking `sessionGeneration`. | Single stored `watchdogJob` strictly bound to `sessionGeneration`, cancelled on state exit, cancel, hide, or new session. |
+| **4** | **User trapped in `PROCESSING` / stuck at 7-min limit** | `VoiceImeView` disabled the main button in `PROCESSING` (no Cancel button); hitting `MAX_RECORDING_BYTES` ended audio capture without transitioning UI out of `RECORDING`. | Dedicated Cancel button active across `STARTING_MIC`, `RECORDING`, and `PROCESSING`; `CaptureEndReason.MAX_DURATION_REACHED` automatically transitions UI into `PROCESSING`. |
+| **5** | **Dead/stale preconnected WebSocket reuse & global callTimeout killing Live** | `preparedLive` had no TTL or liveness tracking; `AppModule` applied `callTimeout(90s)` globally on `OkHttpClient`; aborted sockets used graceful `close(1000)` instead of `abort()` (`webSocket.cancel()`). | `MAX_PREPARED_AGE_MS = 20_000L`, `isAlive` + eviction callback on `onFailure`/`onClosed`, `callTimeout(0)` on shared `OkHttpClient` (explicit per-call HTTP timeouts), immediate `abort()` on cancel/timeout, and 60s Live failure cooldown (`liveCooldownUntilMs`). |
+| **6** | **Truncated sentences ("yarımçıq / pis nəticə")** | `GeminiLiveConnection` returned `250ms` after the first post-stop `inputTranscription` chunk (chopping trailing words on mobile RTT or SMART mode) AND returned pre-stop `committedTranscript` on timeout instead of falling back to full-audio Batch! | `300ms` settle only when `finished=true`, `900ms` settle otherwise; NEVER return pre-stop partial text on timeout—throw so full-audio Batch runs. |
+| **7** | **Batch fallback failing with no model safety net** | v2 used `POST /v1beta/interactions` with custom payload and **zero** generative Flash fallbacks. `TranscriptExtractor.fromGenerateContent` also ignored `parts[].audioTranscription.text`. | 3-tier pipeline matching proven desktop `voicetyping-main`: Tier 1 Live (`gemini-3.5-transcribe-live` with bounded 200-chunk queue + `mime_type` wire schema) → Tier 2 `POST /v1beta/models/gemini-3.5-transcribe:generateContent` (`audioTranscriptionConfig`) → Tier 3 `gemini-2.5-flash` → `gemini-flash-latest` (`thinkingBudget = 0` on 2.5-flash). |
+| **8** | **False "No speech detected" errors & clipped final syllable** | `PcmAudioValidator` used whole-recording `rms >= 35.0 && peak >= 240`, rejecting quiet speech or short words with pauses; immediate `recorder.stop()` clipped the last syllable. | Sliding 100ms window RMS (`maxWindowRms >= 22.0 && peak >= 96`) + `120ms` tail drain on normal user Stop (0ms on Cancel). |
+| **9** | **Code-switching loss, lost audio on network blip, weak UX** | Default `["az-AZ"]` excluded `"en-US"`; network failures threw away long recordings; no live preview, waveform, timer, undo, backspace, enter, or key verification; Main-thread SharedPrefs I/O; unsafe `view.context as Activity` cast in `Theme.kt`. | Optional `codeSwitchingEnglish` (`["az-AZ", "en-US"]`), volatile in-RAM last-recording Retry buffer, live interim preview, 12-bar `WaveformView` + `MM:SS` timer, Undo/Backspace/Enter controls, Setup "Verify Key" + Quick Dictation Test Box, safe `findActivity()`, async `MainViewModel.refresh()`. |
+
+---
+
+## 3. Target v3.0.0 Architecture
+
+```text
+MainActivity (Compose Setup + Verify Key + Code-Switching/Preview/AutoReturn + Test Box)
+   └─ MainViewModel ──> SecureApiKeyStore / TranscriptionSettingsRepository / TranscriptionRepository.verifyApiKey()
+
+VoiceInputMethodService (Thin Android InputMethodService host)
+   └─ VoiceImeView + WaveformView (Adaptive Dark/Light, Chips, Preview, Timer, Speak/Stop/Cancel/Retry/Undo/⌫/↵)
+   └─ VoiceImeController (Pure Kotlin StateFlow State Machine, Generation Guards, Watchdog, In-RAM Retry, Formatting)
+         ├── AudioCaptureSource / PcmAudioSource (Mutex-guarded AudioRecord, AudioFocus, NS/AGC, 120ms tail drain, 50ms chunks + level)
+         └── TranscriptionRepository / GeminiTranscriptionRepository
+               ├── Tier 1: GeminiLiveConnection (WSS BidiGenerateContent, 20s TTL preconnect, 200-chunk bounded queue, 60s cooldown)
+               ├── Tier 2: gemini-3.5-transcribe:generateContent (audioTranscriptionConfig, adaptive 20s..60s timeout)
+               └── Tier 3: gemini-2.5-flash -> gemini-flash-latest:generateContent (prompted fallback)
+```
+
+### Non-Negotiable Security & Privacy Invariants
+- **Permissions:** Strictly `INTERNET` and `RECORD_AUDIO` in `AndroidManifest.xml`. No overlay, no Accessibility, no foreground service, no clipboard access.
+- **Zero Editor Inspection:** Never call `getTextBeforeCursor`, `getTextAfterCursor`, or `getExtractedText`.
+- **Password Field Protection:** `EditorSecurity.isPasswordInput` blocks recording, text insertion, and Live preconnect.
+- **No Disk Audio/Transcript Persistence:** In-RAM retry PCM buffer (`lastFailedPcm`) lives strictly in volatile memory and is wiped on commit, new recording, editor change, IME hide, password field, and `onDestroy`.
+- **Key Hygiene:** API key encrypted via Android Keystore AES-GCM, transmitted only in `x-goog-api-key` header, never in URLs, logs, git, or APK.
+
+---
+
+## 4. Priorities & Implementation Checklist
+
+- **P0 — Docs, Branch, Domain, Settings & Audio Capture**
+  - [x] Create `rewrite/v3-core` branch and initialize `PROJECT_STATE.md` & `HARNESS.md`
+  - [x] Upgrade `TranscriptionConfig`, `TranscriptionRepository`, `SharedPreferencesTranscriptionSettingsRepository`
+  - [x] Rewrite `PcmAudioValidator` (100ms sliding window RMS + perceptual level)
+  - [x] Rewrite `PcmAudioSource` behind `AudioCaptureSource` / `AudioCaptureHandle` with `Mutex`, `AudioFocus`, `NoiseSuppressor`/`AutomaticGainControl`, and non-blocking tail drain / cancel
+- **P1 — 3-Tier Gemini Transcription Engine**
+  - [x] Update `AppModule` (`callTimeout = 0`, `ElapsedClock`, `AudioCaptureSource` binding)
+  - [x] Rewrite `LiveMessageParser` (camelCase/snake_case, `interimInputTranscription`, `finished`, structured errors)
+  - [x] Rewrite `GeminiLiveConnection` (`mime_type`, SMART/vocabulary guard, 300ms/900ms settle, never return pre-stop partial on timeout, `isAlive` + `abort()`)
+  - [x] Update `TranscriptExtractor` (`audioTranscription` / `audio_transcription` + fallback text + quote stripping)
+  - [x] Rewrite `GeminiTranscriptionRepository` (cancellable OkHttp `awaitResponse`, 20s TTL preconnect, 60s cooldown, bounded 200-chunk Live queue, 3-tier fallback, `transcribePcm`, `verifyApiKey`)
+- **P2 — IME State Machine & Modern Keyboard UI**
+  - [x] Create `VoiceImeUiState` and `VoiceImeController` (100% JVM-testable)
+  - [x] Create `WaveformView` (12-bar animated visualizer with safe animator lifecycle)
+  - [x] Rewrite `VoiceImeView` (WindowInsets safe, chips, live preview, timer, waveform, Speak/Stop/Cancel/Retry/Undo/⌫/↵)
+  - [x] Refactor `VoiceInputMethodService` as thin lifecycle host
+- **P3 — Setup Screen, ViewModel, Theme & Localization**
+  - [x] Fix `Theme.kt` `findActivity()` cast safety
+  - [x] Upgrade `MainUiState` & `MainViewModel` (async `refresh()`, `verifyApiKey()`, live settings updates)
+  - [x] Upgrade `MainActivity` (Verify Key, Code-switching toggle, Auto-return & Preview toggles, 1-tap tech vocabulary helper, Quick Dictation Test Box)
+  - [x] Update `values/strings.xml` and `values-az/strings.xml` with 100% key parity
+  - [x] Bump `app/build.gradle.kts` to `versionCode = 9`, `versionName = "3.0.0"`
+- **P4 — Verification, Emulator & APK Packaging**
+  - [x] Full JVM unit tests (`TranscriptionConfigTest`, `PcmAudioValidatorTest`, `LiveMessageParserTest`, `GeminiLiveConnectionTest`, `TranscriptExtractorTest`, `GeminiTranscriptionRepositoryTest`, `VoiceImeControllerTest`) — **44 passed, 0 failed**
+  - [x] Instrumented Android tests (`SharedPreferencesTranscriptionSettingsRepositoryTest`, `VoiceTypingScreenTest`) — **6 passed, 0 failed** on Android 14 AVD
+  - [x] Run `./gradlew testDebugUnitTest lintDebug assembleDebug` (JDK 21) — **BUILD SUCCESSFUL, 0 lint errors**
+  - [x] Run Android 14 emulator verification (`connectedDebugAndroidTest` + launch/IME smoke) — **passed, zero AndroidRuntime fatal errors**
+  - [x] Build & audit `dist/VoiceTyping-Android-v3.0.0.apk` (permissions check, secret scan, SHA-256)
+  - [x] Finalize `PROJECT_STATE.md`, `PLAN.md`, and clean commit on `rewrite/v3-core`
+
+---
+
+## 5. Verification Summary & Remaining Real-Phone QA
+
+- **Artifact:** `dist/VoiceTyping-Android-v3.0.0.apk` (`versionCode = 9`, `versionName = "3.0.0-debug"`)
+- **SHA-256:** `f5155e0c9ae09ecd9735c1d921374a93a0f72f33cad6a5bf73afc94aab988c22`
+- **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
+- **Automated Checks:** `44/44` JVM unit tests passed; `6/6` Android 14 emulator tests passed; `lintDebug` and `assembleDebug` succeeded cleanly.
+- **Remaining Manual Real-Device QA:** See Section 4 of [HARNESS.md](HARNESS.md) for testing live microphone capture, real Gemini API key verification, AZ+EN code-switching accuracy, offline RAM retry, and Birbank compatibility on a physical phone.
+
+---
+
+## 6. Session Continuation Protocol
+
+If resuming later:
+1. Check `git status` and read this file (`PROJECT_STATE.md`) + [HARNESS.md](HARNESS.md).
+2. Always export JDK 21 before running Gradle (`export JAVA_HOME=.../jdk-21`; JDK 25 is incompatible with AGP 8.7.2).
+3. Keep `PLAN.md` and `dist/` untracked (`.gitignore` excludes them); never add personal home paths or API keys to any file.
+4. Update Section 4 and Section 7 when completing new milestones.
+
+---
+
+## 7. Execution Log
+
+- **2026-11-28 (P0 started):** Created branch `rewrite/v3-core` from `multilingual-v2.1` (`8760999`). Inspected desktop `voicetyping-main` (`google-genai` 2.34.0 wire schemas) and audited all Android source files. Initialized `PROJECT_STATE.md` and `HARNESS.md`.
+- **2026-11-28 (P0–P4 completed):** Rewrote `TranscriptionConfig`, `TranscriptionRepository`, `SharedPreferencesTranscriptionSettingsRepository`, `PcmAudioValidator`, `PcmAudioSource`, `LiveMessageParser`, `GeminiLiveConnection`, `TranscriptExtractor`, `GeminiTranscriptionRepository`, `AppModule`, `VoiceImeController`, `WaveformView`, `VoiceImeView`, `VoiceInputMethodService`, `Theme`, `MainViewModel`, `MainActivity`, and EN/AZ string resources. Verified `44/44` JVM tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.0.apk` audit.

@@ -2,121 +2,482 @@ package az.fadayat.voicetyping.service
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import az.fadayat.voicetyping.R
+import az.fadayat.voicetyping.domain.TranscriptionLanguage
+import az.fadayat.voicetyping.domain.TranscriptionMode
+import java.util.Locale
 
 @SuppressLint("ViewConstructor")
 internal class VoiceImeView(
     context: Context,
-    private val onRecord: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    onCancelAction: () -> Unit,
+    onRetryLastRecording: () -> Unit,
+    onUndoLastCommit: () -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit,
+    onCycleLanguage: () -> Unit,
+    onToggleMode: () -> Unit,
     onSwitchBack: () -> Unit,
     onSettings: () -> Unit,
 ) : LinearLayout(context) {
-    private val status = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        textSize = 16f
+    private val palette = Palette.forContext(context)
+    private val baseHorizontalPadding = dp(14)
+    private val baseTopPadding = dp(10)
+    private val baseBottomPadding = dp(14)
+
+    private val languageChip = createChipButton(onCycleLanguage)
+    private val modeChip = createChipButton(onToggleMode)
+    private val settingsButton = createChipButton(onSettings).apply {
+        text = context.getString(R.string.ime_settings)
+    }
+    private val switchBackButton = createChipButton(onSwitchBack).apply {
+        text = context.getString(R.string.ime_switch_back_short)
+        contentDescription = context.getString(R.string.ime_switch_back)
+    }
+
+    private val previewView = TextView(context).apply {
+        setTextColor(palette.textSecondary)
+        textSize = 13f
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.START
         gravity = Gravity.CENTER
-        setPadding(dp(12), dp(8), dp(12), dp(12))
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        background = pillDrawable(palette.chipBg, dp(12f))
+        visibility = View.GONE
+    }
+
+    private val statusView = TextView(context).apply {
+        setTextColor(palette.textPrimary)
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val recordButton = Button(context).apply {
-        minHeight = dp(56)
-        setOnClickListener { onRecord() }
+
+    private val timerView = TextView(context).apply {
+        setTextColor(palette.recordingCrimson)
+        textSize = 14f
+        typeface = Typeface.MONOSPACE
+        setPadding(dp(8), 0, 0, 0)
+        visibility = View.GONE
     }
-    private var languageLabel: String = ""
+
+    private val waveformView = WaveformView(context).apply {
+        setBarColor(palette.primary)
+    }
+
+    private val retryButton = Button(context).apply {
+        text = context.getString(R.string.ime_retry_last_audio)
+        textSize = 13f
+        isAllCaps = false
+        minHeight = dp(48)
+        setTextColor(palette.primaryText)
+        background = pillDrawable(palette.warningSurface, dp(14f))
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        setOnClickListener { onRetryLastRecording() }
+        visibility = View.GONE
+    }
+
+    private val undoButton = Button(context).apply {
+        text = context.getString(R.string.ime_undo)
+        contentDescription = context.getString(R.string.ime_undo_description)
+        textSize = 13f
+        isAllCaps = false
+        minHeight = dp(52)
+        minWidth = dp(56)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(16f))
+        setPadding(dp(12), 0, dp(12), 0)
+        setOnClickListener { onUndoLastCommit() }
+    }
+
+    private val cancelButton = Button(context).apply {
+        text = context.getString(R.string.ime_cancel)
+        contentDescription = context.getString(R.string.ime_cancel_description)
+        textSize = 14f
+        isAllCaps = false
+        minHeight = dp(52)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(16f))
+        setPadding(dp(16), 0, dp(16), 0)
+        setOnClickListener { onCancelAction() }
+    }
+
+    private val primaryButton = Button(context).apply {
+        textSize = 16f
+        typeface = Typeface.DEFAULT_BOLD
+        isAllCaps = false
+        minHeight = dp(52)
+        setTextColor(Color.WHITE)
+        background = pillDrawable(palette.primary, dp(18f))
+        setOnClickListener { onPrimaryAction() }
+    }
+
+    private val backspaceButton = Button(context).apply {
+        text = "⌫"
+        contentDescription = context.getString(R.string.ime_backspace_description)
+        textSize = 18f
+        minHeight = dp(52)
+        minWidth = dp(52)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(16f))
+        setOnClickListener { onBackspace() }
+    }
+
+    private val enterButton = Button(context).apply {
+        text = "↵"
+        contentDescription = context.getString(R.string.ime_enter_description)
+        textSize = 18f
+        minHeight = dp(52)
+        minWidth = dp(52)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(16f))
+        setOnClickListener { onEnter() }
+    }
+
+    private val passwordBackButton = Button(context).apply {
+        text = context.getString(R.string.ime_switch_back)
+        textSize = 15f
+        isAllCaps = false
+        minHeight = dp(52)
+        setTextColor(Color.WHITE)
+        background = pillDrawable(palette.primary, dp(16f))
+        setOnClickListener { onSwitchBack() }
+        visibility = View.GONE
+    }
 
     init {
         orientation = VERTICAL
-        gravity = Gravity.CENTER
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(baseHorizontalPadding, baseTopPadding, baseHorizontalPadding, baseBottomPadding)
         background = GradientDrawable().apply {
-            setColor(Color.rgb(27, 29, 33))
-            cornerRadii = floatArrayOf(dp(20f), dp(20f), dp(20f), dp(20f), 0f, 0f, 0f, 0f)
+            setColor(palette.surface)
+            cornerRadii = floatArrayOf(dp(22f), dp(22f), dp(22f), dp(22f), 0f, 0f, 0f, 0f)
         }
 
-        addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(recordButton, LayoutParams(LayoutParams.MATCH_PARENT, dp(56)))
+        ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(
+                baseHorizontalPadding,
+                baseTopPadding,
+                baseHorizontalPadding,
+                baseBottomPadding + navBottom,
+            )
+            insets
+        }
 
-        val actions = LinearLayout(context).apply {
+        val topBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(languageChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
+            addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
+            addView(View(context), LayoutParams(0, 1, 1f))
+            addView(settingsButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
+            addView(switchBackButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+        }
+        addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        addView(
+            previewView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            },
+        )
+
+        val statusRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+            addView(statusView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(timerView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
-        actions.addView(
-            Button(context).apply {
-                text = context.getString(R.string.ime_switch_back)
-                minHeight = dp(48)
-                setOnClickListener { onSwitchBack() }
+        addView(statusRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        addView(
+            waveformView,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(28)).apply {
+                bottomMargin = dp(8)
             },
-            LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(4) },
         )
-        actions.addView(
-            Button(context).apply {
-                text = context.getString(R.string.ime_settings)
-                minHeight = dp(48)
-                setOnClickListener { onSettings() }
+
+        addView(
+            retryButton,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
             },
-            LayoutParams(0, dp(52), 1f).apply { marginStart = dp(4) },
         )
-        addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        render(VoiceImeState.IDLE)
+
+        val actionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(undoButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(6) })
+            addView(cancelButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(6) })
+            addView(primaryButton, LayoutParams(0, dp(52), 1f))
+            addView(backspaceButton, LayoutParams(dp(52), dp(52)).apply { marginStart = dp(6) })
+            addView(enterButton, LayoutParams(dp(52), dp(52)).apply { marginStart = dp(6) })
+            addView(passwordBackButton, LayoutParams(0, dp(52), 1f))
+        }
+        addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        render(VoiceImeUiState())
     }
 
-    fun setLanguageLabel(value: String) {
-        languageLabel = value
-        if (status.text.isNullOrEmpty() || recordButton.isEnabled) {
-            render(VoiceImeState.IDLE)
-        }
-    }
+    fun render(state: VoiceImeUiState) {
+        val busy = state.phase in setOf(
+            VoiceImePhase.STARTING_MIC,
+            VoiceImePhase.RECORDING,
+            VoiceImePhase.PROCESSING,
+        )
 
-    fun render(state: VoiceImeState, message: String? = null) {
-        status.text = message ?: when (state) {
-            VoiceImeState.IDLE -> if (languageLabel.isEmpty()) {
-                context.getString(R.string.ime_ready)
-            } else {
-                context.getString(R.string.ime_ready_language, languageLabel)
+        languageChip.text = languageShortLabel(state.language, state.codeSwitchingEnglish)
+        languageChip.contentDescription = context.getString(
+            R.string.ime_language_chip_description,
+            context.getString(state.language.labelResource),
+        )
+        languageChip.isEnabled = !busy
+
+        modeChip.text = context.getString(
+            when (state.mode) {
+                TranscriptionMode.VERBATIM -> R.string.mode_verbatim
+                TranscriptionMode.SMART -> R.string.mode_smart
+            },
+        )
+        modeChip.contentDescription = context.getString(R.string.ime_mode_chip_description, modeChip.text)
+        modeChip.isEnabled = !busy
+
+        if (state.livePreviewText.isNotBlank() &&
+            (state.phase == VoiceImePhase.RECORDING || state.phase == VoiceImePhase.PROCESSING)
+        ) {
+            previewView.text = state.livePreviewText
+            previewView.visibility = View.VISIBLE
+        } else {
+            previewView.text = ""
+            previewView.visibility = View.GONE
+        }
+
+        statusView.text = statusMessage(state)
+        statusView.setTextColor(
+            when (state.phase) {
+                VoiceImePhase.ERROR -> palette.errorColor
+                VoiceImePhase.SUCCESS -> palette.successColor
+                VoiceImePhase.PASSWORD_BLOCKED -> palette.warningText
+                else -> palette.textPrimary
+            },
+        )
+
+        if (state.phase == VoiceImePhase.RECORDING) {
+            timerView.text = formatElapsed(state.elapsedSeconds)
+            timerView.visibility = View.VISIBLE
+        } else {
+            timerView.visibility = View.GONE
+        }
+
+        when (state.phase) {
+            VoiceImePhase.RECORDING -> {
+                waveformView.setBarColor(palette.recordingCrimson)
+                waveformView.setVisualState(WaveformView.Mode.RECORDING, state.audioLevel)
             }
-            VoiceImeState.CONNECTING -> context.getString(R.string.ime_connecting)
-            VoiceImeState.RECORDING -> context.getString(R.string.ime_recording)
-            VoiceImeState.PROCESSING -> context.getString(R.string.ime_processing)
-            VoiceImeState.SUCCESS -> context.getString(R.string.ime_success)
-            VoiceImeState.ERROR -> context.getString(R.string.ime_retry)
-            VoiceImeState.PASSWORD_BLOCKED -> context.getString(R.string.ime_password_blocked)
+            VoiceImePhase.STARTING_MIC, VoiceImePhase.PROCESSING -> {
+                waveformView.setBarColor(palette.primary)
+                waveformView.setVisualState(WaveformView.Mode.PROCESSING, 0f)
+            }
+            else -> {
+                waveformView.setBarColor(palette.textMuted)
+                waveformView.setVisualState(WaveformView.Mode.IDLE, 0f)
+            }
         }
-        recordButton.text = when (state) {
-            VoiceImeState.RECORDING -> context.getString(R.string.ime_stop)
-            VoiceImeState.CONNECTING -> context.getString(R.string.ime_cancel)
-            else -> context.getString(R.string.ime_speak)
+
+        retryButton.visibility = if (state.phase == VoiceImePhase.ERROR && state.canRetryLastRecording) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
-        recordButton.contentDescription = when (state) {
-            VoiceImeState.RECORDING -> context.getString(R.string.ime_stop_description)
-            VoiceImeState.CONNECTING -> context.getString(R.string.ime_cancel_description)
-            else -> context.getString(R.string.ime_start_description)
+
+        if (state.phase == VoiceImePhase.PASSWORD_BLOCKED) {
+            undoButton.visibility = View.GONE
+            cancelButton.visibility = View.GONE
+            primaryButton.visibility = View.GONE
+            backspaceButton.visibility = View.GONE
+            enterButton.visibility = View.GONE
+            passwordBackButton.visibility = View.VISIBLE
+        } else {
+            passwordBackButton.visibility = View.GONE
+            primaryButton.visibility = View.VISIBLE
+            cancelButton.visibility = if (busy) View.VISIBLE else View.GONE
+            undoButton.visibility = if (!busy && state.canUndoLastCommit) View.VISIBLE else View.GONE
+            backspaceButton.visibility = if (!busy) View.VISIBLE else View.GONE
+            enterButton.visibility = if (!busy) View.VISIBLE else View.GONE
+
+            when (state.phase) {
+                VoiceImePhase.STARTING_MIC -> {
+                    primaryButton.text = context.getString(R.string.ime_starting_mic)
+                    primaryButton.contentDescription = context.getString(R.string.ime_starting_mic)
+                    primaryButton.background = pillDrawable(palette.disabledButton, dp(18f))
+                    primaryButton.isEnabled = false
+                }
+                VoiceImePhase.RECORDING -> {
+                    primaryButton.text = context.getString(R.string.ime_stop)
+                    primaryButton.contentDescription = context.getString(R.string.ime_stop_description)
+                    primaryButton.background = pillDrawable(palette.recordingCrimson, dp(18f))
+                    primaryButton.isEnabled = true
+                }
+                VoiceImePhase.PROCESSING -> {
+                    primaryButton.text = context.getString(R.string.ime_processing)
+                    primaryButton.contentDescription = context.getString(R.string.ime_processing)
+                    primaryButton.background = pillDrawable(palette.disabledButton, dp(18f))
+                    primaryButton.isEnabled = false
+                }
+                else -> {
+                    primaryButton.text = context.getString(R.string.ime_speak)
+                    primaryButton.contentDescription = context.getString(R.string.ime_start_description)
+                    primaryButton.background = pillDrawable(palette.primary, dp(18f))
+                    primaryButton.isEnabled = true
+                }
+            }
         }
-        recordButton.isEnabled = state !in setOf(
-            VoiceImeState.PROCESSING,
-            VoiceImeState.PASSWORD_BLOCKED,
-        )
-        status.announceForAccessibility(status.text)
     }
+
+    private fun statusMessage(state: VoiceImeUiState): String = when (state.phase) {
+        VoiceImePhase.IDLE -> context.getString(
+            R.string.ime_ready_language,
+            context.getString(state.language.labelResource),
+        )
+        VoiceImePhase.STARTING_MIC -> context.getString(R.string.ime_connecting)
+        VoiceImePhase.RECORDING -> context.getString(R.string.ime_recording)
+        VoiceImePhase.PROCESSING -> context.getString(R.string.ime_processing)
+        VoiceImePhase.SUCCESS -> context.getString(R.string.ime_success)
+        VoiceImePhase.PASSWORD_BLOCKED -> context.getString(R.string.ime_password_blocked)
+        VoiceImePhase.ERROR -> when (state.error) {
+            VoiceImeError.MIC_PERMISSION_SETTINGS -> context.getString(R.string.error_microphone_permission_settings)
+            VoiceImeError.MIC_PERMISSION_RUNTIME -> context.getString(R.string.error_microphone_permission)
+            VoiceImeError.API_KEY_MISSING -> context.getString(R.string.error_api_key_missing)
+            VoiceImeError.RECORDING_START_FAILED -> context.getString(R.string.error_recording_start)
+            VoiceImeError.NETWORK -> context.getString(R.string.error_network)
+            VoiceImeError.SERVICE_DELAY -> context.getString(R.string.error_service_delay)
+            VoiceImeError.COMMIT_FAILED -> context.getString(R.string.error_commit)
+            VoiceImeError.SILENCE -> context.getString(R.string.error_silence)
+            VoiceImeError.INVALID_API_KEY -> context.getString(R.string.error_api_key_invalid_short)
+            VoiceImeError.QUOTA -> context.getString(R.string.error_quota)
+            VoiceImeError.SERVICE_UNAVAILABLE -> context.getString(R.string.error_service_unavailable)
+            VoiceImeError.TRANSCRIPTION_FAILED, null -> context.getString(R.string.error_transcription)
+        }
+    }
+
+    private fun languageShortLabel(
+        language: TranscriptionLanguage,
+        codeSwitchingEnglish: Boolean,
+    ): String = when (language) {
+        TranscriptionLanguage.AUTO -> context.getString(R.string.ime_chip_auto)
+        TranscriptionLanguage.AZERBAIJANI -> if (codeSwitchingEnglish) "AZ·EN" else "AZ"
+        TranscriptionLanguage.ENGLISH -> "EN"
+        TranscriptionLanguage.TURKISH -> if (codeSwitchingEnglish) "TR·EN" else "TR"
+        TranscriptionLanguage.RUSSIAN -> if (codeSwitchingEnglish) "RU·EN" else "RU"
+        TranscriptionLanguage.ARABIC -> if (codeSwitchingEnglish) "AR·EN" else "AR"
+    }
+
+    private fun formatElapsed(seconds: Int): String =
+        String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+
+    private fun createChipButton(onClick: () -> Unit): Button = Button(context).apply {
+        textSize = 12f
+        isAllCaps = false
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        minHeight = dp(48)
+        minWidth = dp(48)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(12f))
+        setPadding(dp(10), 0, dp(10), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun pillDrawable(color: Int, radiusPx: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radiusPx
+        }
 
     private fun dp(value: Int): Int = dp(value.toFloat()).toInt()
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private data class Palette(
+        val surface: Int,
+        val chipBg: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val textMuted: Int,
+        val primary: Int,
+        val primaryText: Int,
+        val recordingCrimson: Int,
+        val successColor: Int,
+        val errorColor: Int,
+        val warningSurface: Int,
+        val warningText: Int,
+        val disabledButton: Int,
+    ) {
+        companion object {
+            fun forContext(context: Context): Palette {
+                val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                val dark = nightMode == Configuration.UI_MODE_NIGHT_YES
+                return if (dark) {
+                    Palette(
+                        surface = Color.rgb(22, 24, 29),
+                        chipBg = Color.rgb(36, 40, 49),
+                        textPrimary = Color.rgb(242, 244, 248),
+                        textSecondary = Color.rgb(203, 210, 222),
+                        textMuted = Color.rgb(122, 132, 148),
+                        primary = Color.rgb(66, 133, 244),
+                        primaryText = Color.WHITE,
+                        recordingCrimson = Color.rgb(229, 72, 77),
+                        successColor = Color.rgb(70, 198, 133),
+                        errorColor = Color.rgb(255, 135, 135),
+                        warningSurface = Color.rgb(69, 43, 30),
+                        warningText = Color.rgb(255, 190, 120),
+                        disabledButton = Color.rgb(55, 61, 74),
+                    )
+                } else {
+                    Palette(
+                        surface = Color.rgb(246, 244, 239),
+                        chipBg = Color.rgb(230, 227, 219),
+                        textPrimary = Color.rgb(23, 25, 30),
+                        textSecondary = Color.rgb(72, 79, 92),
+                        textMuted = Color.rgb(138, 145, 158),
+                        primary = Color.rgb(45, 91, 209),
+                        primaryText = Color.WHITE,
+                        recordingCrimson = Color.rgb(211, 47, 47),
+                        successColor = Color.rgb(29, 131, 82),
+                        errorColor = Color.rgb(186, 26, 26),
+                        warningSurface = Color.rgb(186, 86, 26),
+                        warningText = Color.rgb(156, 75, 0),
+                        disabledButton = Color.rgb(164, 170, 181),
+                    )
+                }
+            }
+        }
+    }
 }
 
-internal enum class VoiceImeState {
-    IDLE,
-    CONNECTING,
-    RECORDING,
-    PROCESSING,
-    SUCCESS,
-    ERROR,
-    PASSWORD_BLOCKED,
-}
+private val TranscriptionLanguage.labelResource: Int
+    get() = when (this) {
+        TranscriptionLanguage.AUTO -> R.string.language_auto
+        TranscriptionLanguage.AZERBAIJANI -> R.string.language_azerbaijani
+        TranscriptionLanguage.ENGLISH -> R.string.language_english
+        TranscriptionLanguage.TURKISH -> R.string.language_turkish
+        TranscriptionLanguage.RUSSIAN -> R.string.language_russian
+        TranscriptionLanguage.ARABIC -> R.string.language_arabic
+    }

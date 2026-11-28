@@ -2,7 +2,7 @@
     <string name="ime_name">VoiceTyping səsli klaviatura</string>
     <string name="ime_subtype_multilingual">Çoxdilli səsli yazı</string>
 
-    <string name="screen_intro">Gboard silinmir. Səsli yazarkən VoiceTyping klaviaturasını seç; mətn yazıldıqdan sonra əvvəlki klaviaturaya qayıt.</string>
+    <string name="screen_intro">Gboard silinmir. Səsli yazarkən VoiceTyping klaviaturasını seç; mətn yazıldıqdan sonra avtomatik əvvəlki klaviaturaya qayıda bilər.</string>
     <string name="status_ready_title">Hazırdır</string>
     <string name="status_ready_subtitle">İstənilən standart yazı sahəsində danışa bilərsən.</string>
     <string name="status_choose_title">Klaviaturanı seç</string>
@@ -13,6 +13,10 @@
     <string name="section_api_key">1. Gemini API açarı</string>
     <string name="api_key_saved">API açarı bu cihazda şifrəli saxlanır və APK-yə daxil edilmir.</string>
     <string name="api_key_delete">Açarı sil</string>
+    <string name="api_key_verify">Açarı yoxla</string>
+    <string name="api_key_verifying">Yoxlanılır…</string>
+    <string name="api_key_status_valid">Açar işləkdir və hazırdır</string>
+    <string name="api_key_status_unknown">Açarı yoxlamaq mümkün olmadı</string>
     <string name="api_key_label">Gemini API açarı</string>
     <string name="api_key_supporting">Açar bu cihazda Android Keystore ilə qorunur.</string>
     <string name="api_key_save">Yadda saxla</string>
@@ -39,6 +43,8 @@
     <string name="language_turkish">Türk dili</string>
     <string name="language_russian">Rus dili</string>
     <string name="language_arabic">Ərəb dili (Misir)</string>
+    <string name="code_switching_title">İngiliscə terminləri daxil et</string>
+    <string name="code_switching_description">Seçilmiş dillə yanaşı ingiliscə texniki sözlərin tanınmasını yaxşılaşdırır.</string>
     <string name="mode_label">Yazı rejimi</string>
     <string name="mode_verbatim">Sözbəsöz</string>
     <string name="mode_verbatim_description">Doldurucu sözləri, təkrarları və yarımçıq başlanğıcları saxlayır.</string>
@@ -46,29 +52,50 @@
     <string name="mode_smart_description">Doldurucu sözləri və düzəlişləri təmizləyir, punktuasiya və formatlama əlavə edir.</string>
     <string name="vocabulary_label">Şəxsi lüğət</string>
     <string name="vocabulary_supporting">Adlar, brendlər və texniki terminlər. Bu cihazda saxlanır və hər transkripsiya sorğusu ilə göndərilir. Hər sətirdə bir termin, maksimum 100.</string>
+    <string name="vocabulary_supporting_smart_note">Hər sətirdə bir termin, maksimum 100. Sözbəsöz rejimdə və Flash fallback-da tətbiq olunur.</string>
+    <string name="vocabulary_add_tech">Texniki terminləri əlavə et</string>
+    <string name="auto_return_title">Əvvəlki klaviaturaya avtomatik qayıt</string>
+    <string name="auto_return_description">Mətn yazılandan sonra geri qayıdır. Ardıcıl diktə üçün söndürə bilərsən.</string>
+    <string name="live_preview_title">Canlı önizləmə göstər</string>
+    <string name="live_preview_description">Live axını aktiv olanda danışdığın sözləri klaviaturada göstərir.</string>
     <string name="transcription_settings_save">Transkripsiya ayarlarını saxla</string>
     <string name="transcription_settings_saved">Transkripsiya ayarları saxlandı</string>
 
-    <string name="privacy_note">VoiceTyping overlay, Accessibility və clipboard icazəsi istəmir. Səs transkripsiya üçün Gemini-yə göndərilir. Parol xanalarında səsli yazı bloklanır.</string>
+    <string name="section_test_box">4. Sürətli sınaq xanası</string>
+    <string name="test_box_label">Sınaq xanası</string>
+    <string name="test_box_placeholder">VoiceTyping-i seç və bura toxunub danış…</string>
+    <string name="test_box_clear">Təmizlə</string>
+
+    <string name="privacy_note">VoiceTyping overlay, Accessibility və clipboard icazəsi istəmir. Səs transkripsiya üçün Gemini-yə göndərilir və diskdə saxlanmır. Parol xanalarında səsli yazı bloklanır.</string>
     <string name="message_api_key_saved">API açarı təhlükəsiz yadda saxlandı</string>
     <string name="message_api_key_invalid">API açarının formatı düzgün deyil</string>
     <string name="message_api_key_deleted">API açarı silindi</string>
 
     <string name="ime_ready">Danışmaq üçün toxun</string>
     <string name="ime_ready_language">Danışmaq üçün toxun · %1$s</string>
-    <string name="ime_connecting">Gemini-yə qoşulur</string>
-    <string name="ime_recording">Səs yazılır — dayandırmaq üçün toxun</string>
-    <string name="ime_processing">Mətn hazırlanır</string>
+    <string name="ime_connecting">Mikrofon hazırlanır…</string>
+    <string name="ime_starting_mic">Başladılır…</string>
+    <string name="ime_recording">Səs yazılır</string>
+    <string name="ime_processing">Mətn hazırlanır…</string>
     <string name="ime_success">Mətn yazıldı</string>
     <string name="ime_retry">Yenidən cəhd et</string>
+    <string name="ime_retry_last_audio">Son səsi yenidən sına</string>
+    <string name="ime_undo">Geri al</string>
+    <string name="ime_undo_description">Son yazılmış mətni geri al</string>
+    <string name="ime_backspace_description">Bir simvol sil</string>
+    <string name="ime_enter_description">Göndər və ya yeni sətir</string>
+    <string name="ime_chip_auto">Avto</string>
+    <string name="ime_language_chip_description">Diktə dilini dəyiş, cari: %1$s</string>
+    <string name="ime_mode_chip_description">Yazı rejimini dəyiş, cari: %1$s</string>
     <string name="ime_password_blocked">Parol xanasında səsli yazı bloklanır</string>
     <string name="ime_stop">Dayandır</string>
     <string name="ime_cancel">Ləğv et</string>
     <string name="ime_speak">Danış</string>
     <string name="ime_stop_description">Səs yazısını dayandır</string>
-    <string name="ime_cancel_description">Gemini bağlantısını ləğv et</string>
+    <string name="ime_cancel_description">Cari səs sessiyasını ləğv et</string>
     <string name="ime_start_description">Səs yazısını başlat</string>
     <string name="ime_switch_back">Əvvəlki klaviatura</string>
+    <string name="ime_switch_back_short">⌨ Geri</string>
     <string name="ime_settings">Ayarlar</string>
     <string name="error_microphone_permission_settings">Mikrofon icazəsini tətbiqin ayarlarından ver</string>
     <string name="error_api_key_missing">Gemini API açarını tətbiqdə yadda saxla</string>

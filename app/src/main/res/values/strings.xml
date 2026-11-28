@@ -3,7 +3,7 @@
     <string name="ime_name">VoiceTyping voice keyboard</string>
     <string name="ime_subtype_multilingual">Multilingual voice typing</string>
 
-    <string name="screen_intro">Keep Gboard installed. Select VoiceTyping when you want to dictate; it returns to your previous keyboard after inserting the text.</string>
+    <string name="screen_intro">Keep Gboard installed. Select VoiceTyping when you want to dictate; it can return to your previous keyboard automatically after inserting the text.</string>
     <string name="status_ready_title">Ready</string>
     <string name="status_ready_subtitle">You can dictate in any standard text field.</string>
     <string name="status_choose_title">Choose the keyboard</string>
@@ -14,6 +14,10 @@
     <string name="section_api_key">1. Gemini API key</string>
     <string name="api_key_saved">The API key is encrypted on this device and is not included in the APK.</string>
     <string name="api_key_delete">Delete key</string>
+    <string name="api_key_verify">Verify key</string>
+    <string name="api_key_verifying">Checking key…</string>
+    <string name="api_key_status_valid">Key verified and ready</string>
+    <string name="api_key_status_unknown">Could not verify the API key</string>
     <string name="api_key_label">Gemini API key</string>
     <string name="api_key_supporting">Protected on this device with Android Keystore.</string>
     <string name="api_key_save">Save</string>
@@ -40,6 +44,8 @@
     <string name="language_turkish">Turkish</string>
     <string name="language_russian">Russian</string>
     <string name="language_arabic">Arabic (Egypt)</string>
+    <string name="code_switching_title">Include English terms</string>
+    <string name="code_switching_description">Improves recognition of English technical words alongside your selected language.</string>
     <string name="mode_label">Writing mode</string>
     <string name="mode_verbatim">Verbatim</string>
     <string name="mode_verbatim_description">Keep filler words, repetitions, and false starts.</string>
@@ -47,29 +53,50 @@
     <string name="mode_smart_description">Clean filler words, corrections, punctuation, and formatting.</string>
     <string name="vocabulary_label">Personal vocabulary</string>
     <string name="vocabulary_supporting">Names, brands, and technical terms. Stored on this device and sent with each transcription request. One term per line, up to 100.</string>
+    <string name="vocabulary_supporting_smart_note">One term per line, up to 100. Applied natively in Verbatim mode and in the Flash fallback.</string>
+    <string name="vocabulary_add_tech">Add common tech terms</string>
+    <string name="auto_return_title">Auto-return to previous keyboard</string>
+    <string name="auto_return_description">Switch back automatically after text is inserted. Turn off to dictate multiple sentences in a row.</string>
+    <string name="live_preview_title">Show live preview</string>
+    <string name="live_preview_description">Display words on the keyboard while you speak when Live streaming is active.</string>
     <string name="transcription_settings_save">Save transcription settings</string>
     <string name="transcription_settings_saved">Transcription settings saved</string>
 
-    <string name="privacy_note">VoiceTyping does not request overlay, Accessibility, or clipboard access. Audio is sent to Gemini for transcription. Voice input is blocked in password fields.</string>
+    <string name="section_test_box">4. Quick dictation test</string>
+    <string name="test_box_label">Test field</string>
+    <string name="test_box_placeholder">Switch to VoiceTyping and tap here to dictate…</string>
+    <string name="test_box_clear">Clear</string>
+
+    <string name="privacy_note">VoiceTyping does not request overlay, Accessibility, or clipboard access. Audio is sent to Gemini for transcription and never saved to disk. Voice input is blocked in password fields.</string>
     <string name="message_api_key_saved">API key saved securely</string>
     <string name="message_api_key_invalid">The API key format is invalid</string>
     <string name="message_api_key_deleted">API key deleted</string>
 
     <string name="ime_ready">Tap to speak</string>
     <string name="ime_ready_language">Tap to speak · %1$s</string>
-    <string name="ime_connecting">Connecting to Gemini</string>
-    <string name="ime_recording">Recording — tap to stop</string>
-    <string name="ime_processing">Preparing text</string>
+    <string name="ime_connecting">Starting microphone…</string>
+    <string name="ime_starting_mic">Starting…</string>
+    <string name="ime_recording">Listening</string>
+    <string name="ime_processing">Preparing text…</string>
     <string name="ime_success">Text inserted</string>
     <string name="ime_retry">Try again</string>
+    <string name="ime_retry_last_audio">Retry last audio</string>
+    <string name="ime_undo">Undo</string>
+    <string name="ime_undo_description">Undo the last dictated text</string>
+    <string name="ime_backspace_description">Delete one character</string>
+    <string name="ime_enter_description">Send or insert newline</string>
+    <string name="ime_chip_auto">Auto</string>
+    <string name="ime_language_chip_description">Change dictation language, current: %1$s</string>
+    <string name="ime_mode_chip_description">Toggle writing mode, current: %1$s</string>
     <string name="ime_password_blocked">Voice typing is blocked in password fields</string>
     <string name="ime_stop">Stop</string>
     <string name="ime_cancel">Cancel</string>
     <string name="ime_speak">Speak</string>
     <string name="ime_stop_description">Stop voice recording</string>
-    <string name="ime_cancel_description">Cancel the Gemini connection</string>
+    <string name="ime_cancel_description">Cancel current voice session</string>
     <string name="ime_start_description">Start voice recording</string>
     <string name="ime_switch_back">Previous keyboard</string>
+    <string name="ime_switch_back_short">⌨ Back</string>
     <string name="ime_settings">Settings</string>
     <string name="error_microphone_permission_settings">Allow microphone access in the app settings</string>
     <string name="error_api_key_missing">Save your Gemini API key in the app</string>
