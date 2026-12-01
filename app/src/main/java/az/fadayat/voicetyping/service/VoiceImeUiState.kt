@@ -42,6 +42,7 @@ data class VoiceImeUiState(
     val language: TranscriptionLanguage = TranscriptionLanguage.AZERBAIJANI,
     val mode: TranscriptionMode = TranscriptionMode.VERBATIM,
     val codeSwitchingEnglish: Boolean = true,
+    val autoReturnToPreviousKeyboard: Boolean = false,
     val showLivePreview: Boolean = false,
     val isLiveConnected: Boolean? = null,
     val lastCommitRoute: TranscriptionResult.Route? = null,

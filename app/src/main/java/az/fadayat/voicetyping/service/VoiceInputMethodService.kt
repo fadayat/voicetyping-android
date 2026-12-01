@@ -78,6 +78,7 @@ class VoiceInputMethodService : InputMethodService() {
             onEnter = controller::onEnter,
             onCycleLanguage = controller::onCycleLanguage,
             onToggleMode = controller::onToggleMode,
+            onToggleAutoReturn = controller::onToggleAutoReturn,
             onSwitchBack = ::switchBack,
             onSettings = ::openSettings,
         )
@@ -98,7 +99,7 @@ class VoiceInputMethodService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val isPassword = info?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
-        controller.onStartInputView(isPassword)
+        controller.onStartInputView(isPassword, restarting)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

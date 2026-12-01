@@ -3,8 +3,8 @@
 > **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
 
 - **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
-- **Target version:** `3.0.3` (`versionCode = 12`)
-- **Last updated:** 2026-11-28 (Asia/Baku)
+- **Target version:** `3.0.4` (`versionCode = 13`)
+- **Last updated:** 2026-12-01 (Asia/Baku)
 
 ---
 
@@ -96,10 +96,14 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 
 ## 5. Verification Summary & Remaining Real-Phone QA
 
-- **Artifact:** `dist/VoiceTyping-Android-v3.0.3.apk` (`versionCode = 12`, `versionName = "3.0.3-debug"`)
-- **SHA-256:** `857d509b433a8743815beb4a720b2c645809effc61b7a4cd895a6a8c8ae741c3`
+- **Artifact:** `dist/VoiceTyping-Android-v3.0.4.apk` (`versionCode = 13`, `versionName = "3.0.4-debug"`)
+- **SHA-256:** `d55f375b7efdcaaa709fa331fbedb34b6090ee08354e44f5adb010fb0ac652f7`
 - **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
-- **Automated Checks:** `55/55` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 888`) with zero `AndroidRuntime` fatal errors.
+- **Automated Checks:** `61/61` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 900`) with zero `AndroidRuntime` fatal errors.
+- **v3.0.4 "Qızıl Orta" Keyboard UX (Stay/Auto-Return Chip & Opt-In Auto-Listen):**
+  - Changed fresh-install default `autoReturnToPreviousKeyboard = false` (Stay open by default) while preserving existing saved preferences.
+  - Added a live 1-tap `● Stay` / `↩ Auto` (`● Qal` / `↩ Avto`) chip on the `VoiceImeView` top bar (tappable even mid-recording/processing, persists without breaking recording or Live preconnect, and cancels pending post-commit switch-back if toggled off). Compacted top bar (`⚙` settings icon, short mode labels, tighter chip padding) for 360dp screens.
+  - Added opt-in `autoStartOnOpen` (`false` default) in `TranscriptionConfig`, `SharedPreferencesTranscriptionSettingsRepository`, `MainActivity`, and `VoiceImeController`, automatically starting recording on fresh non-restarting keyboard open with guards for password fields, missing mic permission, missing API key, immediate hide, and manual tap races.
 - **v3.0.2 Real-Time Live Streaming Deadlock Fix & Unified Manual VAD:**
   - **Root cause found:** Both `PcmAudioSource` (`flowOn(ioDispatcher)`) and `GeminiTranscriptionRepository.transcribe()` (`withContext(ioDispatcher)`) shared `Dispatchers.IO`, while `transcribeInScope` launched `collectorJob` with `CoroutineStart.UNDISPATCHED`. Kotlin's `flowOn` same-context fast path ran blocking `AudioRecord.read(..., READ_BLOCKING)` inline on the parent coroutine until Stop, stalling `acquirePrepared()` / `connect()` / `sendAudio()` / `onLiveStatusChanged(true)` / live preview on `"Connecting Live stream..."` and forcing Batch fallback for longer recordings.
   - **Fix applied:** Changed `collectorJob` to default `launch {}` (`CoroutineStart.DEFAULT`), upgraded `liveQueueOverflowed` to `AtomicBoolean`, confined `VoiceImeController.lastLevelDispatchMs` locally inside `startRecording()`, unified Manual VAD (`automatic_activity_detection.disabled = true`) across `showLivePreview = false/true` with cumulative interim prefix deduplication, enforced a single total connect deadline (`4_000ms`), preserved WebSocket close codes/reasons in `lastError`, and added sanitized debug-only `VoiceTypingLive` logs.
@@ -127,3 +131,4 @@ If resuming later:
 - **2026-11-28 (v3.0.1 opt-in Auto-VAD live preview):** Kept Manual VAD (`disabled = true`) as the default (`showLivePreview = false`, `live_streaming_preview` key) for top quality, and wired opt-in Auto-VAD (`disabled = false`, `silence_duration_ms = 600`, `audioStreamEnd`) plus `Live`/`Batch` route status indicator and stable preview strip. Verified `47/47` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.1.apk` (`versionCode = 10`).
 - **2026-11-28 (v3.0.2 real-time Live concurrency fix):** Fixed `CoroutineStart.UNDISPATCHED` + `flowOn(Dispatchers.IO)` thread-hijack deadlock blocking Live WebSocket connect/streaming until Stop, switched `liveQueueOverflowed` to `AtomicBoolean`, localized `VoiceImeController.lastLevelDispatchMs`, unified Manual VAD (`disabled = true`) with cumulative interim deduplication, enforced a single 4s connect deadline, preserved WS close codes/reasons, and added sanitized `VoiceTypingLive` debug logging. Verified `48/48` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.2.apk` (`versionCode = 11`).
 - **2026-11-28 (v3.0.3 2-line live preview tail fix):** Added `LivePreviewTailFitter` + `StaticLayout.Builder` exact line-start measurement inside `VoiceImeView` (`minLines = 2`, `maxLines = 2`, `ellipsize = null`, layout cache + width-change listener) so long dictations keep the newest 2 lines visible behind `"… "`. Verified `55/55` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.3.apk` (`versionCode = 12`).
+- **2026-12-01 (v3.0.4 "Qızıl Orta" UX upgrade):** Set fresh-install default `autoReturnToPreviousKeyboard = false` (Stay open), added live `● Stay` / `↩ Auto` (`● Qal` / `↩ Avto`) chip on the compact 360dp-safe IME top bar, and added opt-in `autoStartOnOpen` setting to start listening automatically on fresh keyboard open with strict safety guards. Verified `61/61` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, APK security audit, and `dist/VoiceTyping-Android-v3.0.4.apk` (`versionCode = 13`).

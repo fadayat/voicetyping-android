@@ -56,7 +56,9 @@
     <string name="vocabulary_supporting_smart_note">One term per line, up to 100. Applied natively in Verbatim mode and in the Flash fallback.</string>
     <string name="vocabulary_add_tech">Add common tech terms</string>
     <string name="auto_return_title">Auto-return to previous keyboard</string>
-    <string name="auto_return_description">Switch back automatically after text is inserted. Turn off to dictate multiple sentences in a row.</string>
+    <string name="auto_return_description">Switch back automatically after text is inserted. You can also toggle Stay/Auto directly on the keyboard.</string>
+    <string name="auto_start_title">Auto-listen when keyboard opens</string>
+    <string name="auto_start_description">Start recording as soon as you switch to VoiceTyping. Skips password fields.</string>
     <string name="live_preview_title">Live preview while speaking</string>
     <string name="live_preview_description">Shows words on the keyboard in real time while Gemini Live streams your speech. Final text is still finalized cleanly when you tap Stop.</string>
     <string name="transcription_settings_save">Save transcription settings</string>
@@ -95,6 +97,12 @@
     <string name="ime_chip_auto">Auto</string>
     <string name="ime_language_chip_description">Change dictation language, current: %1$s</string>
     <string name="ime_mode_chip_description">Toggle writing mode, current: %1$s</string>
+    <string name="ime_mode_verbatim_short">Verbatim</string>
+    <string name="ime_mode_smart_short">Smart</string>
+    <string name="ime_chip_stay">● Stay</string>
+    <string name="ime_chip_auto_return">↩ Auto</string>
+    <string name="ime_auto_return_chip_on_description">Auto-return to previous keyboard is on. Tap to stay on VoiceTyping</string>
+    <string name="ime_auto_return_chip_off_description">VoiceTyping stays open after dictation. Tap to enable auto-return</string>
     <string name="ime_password_blocked">Voice typing is blocked in password fields</string>
     <string name="ime_stop">Stop</string>
     <string name="ime_cancel">Cancel</string>

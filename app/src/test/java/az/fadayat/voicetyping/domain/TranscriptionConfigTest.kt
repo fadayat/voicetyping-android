@@ -1,6 +1,7 @@
 package az.fadayat.voicetyping.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,10 +80,11 @@ class TranscriptionConfigTest {
     }
 
     @Test
-    fun defaultsEnableCodeSwitchingAutoReturnAndKeepLivePreviewOptIn() {
+    fun defaultsStayOpenEnableCodeSwitchingAndKeepAutoStartAndPreviewOptIn() {
         val defaults = TranscriptionConfig()
         assertTrue(defaults.codeSwitchingEnglish)
-        assertTrue(defaults.autoReturnToPreviousKeyboard)
-        org.junit.Assert.assertFalse(defaults.showLivePreview)
+        assertFalse(defaults.autoReturnToPreviousKeyboard)
+        assertFalse(defaults.autoStartOnOpen)
+        assertFalse(defaults.showLivePreview)
     }
 }

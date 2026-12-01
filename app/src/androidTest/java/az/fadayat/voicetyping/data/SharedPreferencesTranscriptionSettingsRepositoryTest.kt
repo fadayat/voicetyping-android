@@ -35,7 +35,8 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
             mode = TranscriptionMode.SMART,
             customVocabulary = listOf("VoiceTyping", "BigQuery"),
             codeSwitchingEnglish = false,
-            autoReturnToPreviousKeyboard = false,
+            autoReturnToPreviousKeyboard = true,
+            autoStartOnOpen = true,
             showLivePreview = true,
         )
 
@@ -45,9 +46,11 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
     }
 
     @Test
-    fun defaultsToAzerbaijaniVerbatimWithOptInLivePreview() {
+    fun defaultsToAzerbaijaniVerbatimStayOpenAndOptInFeatures() {
         val defaults = repository.get()
         assertEquals(TranscriptionConfig(), defaults)
+        org.junit.Assert.assertFalse(defaults.autoReturnToPreviousKeyboard)
+        org.junit.Assert.assertFalse(defaults.autoStartOnOpen)
         org.junit.Assert.assertFalse(defaults.showLivePreview)
     }
 

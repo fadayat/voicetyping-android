@@ -283,11 +283,183 @@ class VoiceImeControllerTest {
         assertEquals(TranscriptionMode.SMART, harness.settings.config.mode)
     }
 
+    @Test
+    fun toggleAutoReturnPersistsWithoutCancellingActiveRecordingOrPreconnect() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = true)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false)
+        runCurrent()
+        assertEquals(1, harness.repository.prepareCalls)
+        assertTrue(harness.controller.uiState.value.autoReturnToPreviousKeyboard)
+
+        // Toggling in IDLE updates state and persists without invalidating preconnect
+        harness.controller.onToggleAutoReturn()
+        runCurrent()
+        assertEquals(1, harness.repository.prepareCalls)
+        assertFalse(harness.controller.uiState.value.autoReturnToPreviousKeyboard)
+        assertFalse(harness.settings.config.autoReturnToPreviousKeyboard)
+
+        // Re-enable auto-return, start recording, then toggle off mid-recording
+        harness.controller.onToggleAutoReturn()
+        runCurrent()
+        assertTrue(harness.controller.uiState.value.autoReturnToPreviousKeyboard)
+
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.controller.onToggleAutoReturn()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+        assertFalse(harness.controller.uiState.value.autoReturnToPreviousKeyboard)
+        assertFalse(harness.settings.config.autoReturnToPreviousKeyboard)
+
+        harness.controller.onPrimaryAction() // Stop
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Salam", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+
+        assertEquals(listOf("Salam"), harness.committedTexts)
+        assertEquals(VoiceImePhase.SUCCESS, harness.controller.uiState.value.phase)
+        advanceTimeBy(300L)
+        assertFalse(harness.switchedBack)
+    }
+
+    @Test
+    fun toggleAutoReturnToFalseDuringSwitchBackDelayCancelsAutoSwitch() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = true)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false)
+        runCurrent()
+
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Test", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+
+        assertEquals(VoiceImePhase.SUCCESS, harness.controller.uiState.value.phase)
+        advanceTimeBy(100L)
+        assertFalse(harness.switchedBack)
+
+        harness.controller.onToggleAutoReturn()
+        runCurrent()
+        advanceTimeBy(200L)
+        assertFalse(harness.switchedBack)
+        assertFalse(harness.controller.uiState.value.autoReturnToPreviousKeyboard)
+    }
+
+    @Test
+    fun autoStartOnOpenStartsRecordingOnFreshViewOpenWhenEnabledAndConfigured() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false, restarting = false)
+        runCurrent()
+
+        assertEquals(1, harness.audioSource.sessionCount)
+        assertEquals(0, harness.repository.prepareCalls)
+        assertEquals(VoiceImePhase.STARTING_MIC, harness.controller.uiState.value.phase)
+
+        harness.audioSource.emitStarted()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.controller.onDestroy()
+        runCurrent()
+    }
+
+    @Test
+    fun autoStartOnOpenSkipsWhenRestartingOrPasswordOrMissingPermissionOrMissingKey() = runTest {
+        // 1. Restarting input view should preconnect, not auto-start
+        val restartHarness = createHarness(this)
+        restartHarness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        restartHarness.controller.onStartInput(isPassword = false)
+        restartHarness.controller.onStartInputView(isPassword = false, restarting = true)
+        runCurrent()
+        assertEquals(0, restartHarness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.IDLE, restartHarness.controller.uiState.value.phase)
+        assertEquals(1, restartHarness.repository.prepareCalls)
+
+        // 2. Password field should block recording and preconnect
+        val passwordHarness = createHarness(this)
+        passwordHarness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        passwordHarness.controller.onStartInput(isPassword = true)
+        passwordHarness.controller.onStartInputView(isPassword = true, restarting = false)
+        runCurrent()
+        assertEquals(0, passwordHarness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.PASSWORD_BLOCKED, passwordHarness.controller.uiState.value.phase)
+        assertEquals(0, passwordHarness.repository.prepareCalls)
+
+        // 3. Missing mic permission should not start recording or preconnect
+        val noMicHarness = createHarness(this, hasMicPermission = { false })
+        noMicHarness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        noMicHarness.controller.onStartInput(isPassword = false)
+        noMicHarness.controller.onStartInputView(isPassword = false, restarting = false)
+        runCurrent()
+        assertEquals(0, noMicHarness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.IDLE, noMicHarness.controller.uiState.value.phase)
+        assertEquals(0, noMicHarness.repository.prepareCalls)
+
+        // 4. Blank/null API key should not start recording or preconnect
+        val noKeyHarness = createHarness(this, apiKeyProvider = { null })
+        noKeyHarness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        noKeyHarness.controller.onStartInput(isPassword = false)
+        noKeyHarness.controller.onStartInputView(isPassword = false, restarting = false)
+        runCurrent()
+        assertEquals(0, noKeyHarness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.IDLE, noKeyHarness.controller.uiState.value.phase)
+        assertEquals(0, noKeyHarness.repository.prepareCalls)
+    }
+
+    @Test
+    fun autoStartOnOpenDoesNotStartIfImeHiddenBeforeSettingsLoadFinishes() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false, restarting = false)
+        harness.controller.onFinishInputView()
+        runCurrent()
+
+        assertEquals(0, harness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.IDLE, harness.controller.uiState.value.phase)
+        assertEquals(0, harness.repository.prepareCalls)
+    }
+
+    @Test
+    fun autoStartOnOpenDoesNotDoubleStartIfUserTappedSpeakDuringSettingsLoad() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoStartOnOpen = true)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false, restarting = false)
+        harness.controller.onPrimaryAction()
+        runCurrent()
+
+        assertEquals(1, harness.audioSource.sessionCount)
+        assertEquals(VoiceImePhase.STARTING_MIC, harness.controller.uiState.value.phase)
+
+        harness.controller.onDestroy()
+        runCurrent()
+    }
+
     private fun voicedChunk(): ByteArray = ByteArray(1_600) { 10 }
 
     private fun createHarness(
         testScope: TestScope,
         processingTimeoutMs: Long = 45_000L,
+        hasMicPermission: () -> Boolean = { true },
+        apiKeyProvider: suspend () -> String? = { "test-api-key-valid" },
     ): Harness {
         val dispatcher = StandardTestDispatcher(testScope.testScheduler)
         val repository = FakeRepository()
@@ -303,8 +475,8 @@ class VoiceImeControllerTest {
             repository = repository,
             audioSource = audioSource,
             settingsRepository = settings,
-            apiKeyProvider = { "test-api-key-valid" },
-            hasMicPermission = { true },
+            apiKeyProvider = apiKeyProvider,
+            hasMicPermission = hasMicPermission,
             commitText = { text ->
                 committed += text
                 true

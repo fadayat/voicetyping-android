@@ -34,6 +34,7 @@ internal class VoiceImeView(
     onEnter: () -> Unit,
     onCycleLanguage: () -> Unit,
     onToggleMode: () -> Unit,
+    onToggleAutoReturn: () -> Unit,
     onSwitchBack: () -> Unit,
     onSettings: () -> Unit,
 ) : LinearLayout(context) {
@@ -46,8 +47,12 @@ internal class VoiceImeView(
 
     private val languageChip = createChipButton(onCycleLanguage)
     private val modeChip = createChipButton(onToggleMode)
+    private val autoReturnChip = createChipButton(onToggleAutoReturn)
     private val settingsButton = createChipButton(onSettings).apply {
-        text = context.getString(R.string.ime_settings)
+        text = "⚙"
+        textSize = 16f
+        minWidth = dp(48)
+        contentDescription = context.getString(R.string.ime_settings)
     }
     private val switchBackButton = createChipButton(onSwitchBack).apply {
         text = context.getString(R.string.ime_switch_back_short)
@@ -189,10 +194,11 @@ internal class VoiceImeView(
         val topBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(languageChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
-            addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
+            addView(languageChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
+            addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
+            addView(autoReturnChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
             addView(View(context), LayoutParams(0, 1, 1f))
-            addView(settingsButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(6) })
+            addView(settingsButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
             addView(switchBackButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
         }
         addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -266,12 +272,26 @@ internal class VoiceImeView(
 
         modeChip.text = context.getString(
             when (state.mode) {
-                TranscriptionMode.VERBATIM -> R.string.mode_verbatim
-                TranscriptionMode.SMART -> R.string.mode_smart
+                TranscriptionMode.VERBATIM -> R.string.ime_mode_verbatim_short
+                TranscriptionMode.SMART -> R.string.ime_mode_smart_short
             },
         )
         modeChip.contentDescription = context.getString(R.string.ime_mode_chip_description, modeChip.text)
         modeChip.isEnabled = !busy
+
+        if (!state.autoReturnToPreviousKeyboard) {
+            autoReturnChip.text = context.getString(R.string.ime_chip_stay)
+            autoReturnChip.background = pillDrawable(palette.activeChipBg, dp(12f))
+            autoReturnChip.setTextColor(palette.activeChipText)
+            autoReturnChip.contentDescription = context.getString(R.string.ime_auto_return_chip_off_description)
+        } else {
+            autoReturnChip.text = context.getString(R.string.ime_chip_auto_return)
+            autoReturnChip.background = pillDrawable(palette.chipBg, dp(12f))
+            autoReturnChip.setTextColor(palette.textPrimary)
+            autoReturnChip.contentDescription = context.getString(R.string.ime_auto_return_chip_on_description)
+        }
+        autoReturnChip.isEnabled = state.phase != VoiceImePhase.PASSWORD_BLOCKED
+        autoReturnChip.alpha = if (autoReturnChip.isEnabled) 1f else 0.5f
 
         val showPreviewStrip = state.showLivePreview &&
             (state.phase == VoiceImePhase.RECORDING || state.phase == VoiceImePhase.PROCESSING)
@@ -477,10 +497,10 @@ internal class VoiceImeView(
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         minHeight = dp(48)
-        minWidth = dp(48)
+        minWidth = dp(44)
         setTextColor(palette.textPrimary)
         background = pillDrawable(palette.chipBg, dp(12f))
-        setPadding(dp(10), 0, dp(10), 0)
+        setPadding(dp(8), 0, dp(8), 0)
         setOnClickListener { onClick() }
     }
 
@@ -497,6 +517,8 @@ internal class VoiceImeView(
     private data class Palette(
         val surface: Int,
         val chipBg: Int,
+        val activeChipBg: Int,
+        val activeChipText: Int,
         val textPrimary: Int,
         val textSecondary: Int,
         val textMuted: Int,
@@ -517,6 +539,8 @@ internal class VoiceImeView(
                     Palette(
                         surface = Color.rgb(22, 24, 29),
                         chipBg = Color.rgb(36, 40, 49),
+                        activeChipBg = Color.rgb(32, 58, 99),
+                        activeChipText = Color.rgb(168, 206, 255),
                         textPrimary = Color.rgb(242, 244, 248),
                         textSecondary = Color.rgb(203, 210, 222),
                         textMuted = Color.rgb(122, 132, 148),
@@ -533,6 +557,8 @@ internal class VoiceImeView(
                     Palette(
                         surface = Color.rgb(246, 244, 239),
                         chipBg = Color.rgb(230, 227, 219),
+                        activeChipBg = Color.rgb(214, 227, 255),
+                        activeChipText = Color.rgb(24, 62, 158),
                         textPrimary = Color.rgb(23, 25, 30),
                         textSecondary = Color.rgb(72, 79, 92),
                         textMuted = Color.rgb(138, 145, 158),

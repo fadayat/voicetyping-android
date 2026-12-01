@@ -55,7 +55,9 @@
     <string name="vocabulary_supporting_smart_note">Hər sətirdə bir termin, maksimum 100. Sözbəsöz rejimdə və Flash fallback-da tətbiq olunur.</string>
     <string name="vocabulary_add_tech">Texniki terminləri əlavə et</string>
     <string name="auto_return_title">Əvvəlki klaviaturaya avtomatik qayıt</string>
-    <string name="auto_return_description">Mətn yazılandan sonra geri qayıdır. Ardıcıl diktə üçün söndürə bilərsən.</string>
+    <string name="auto_return_description">Mətn yazılandan sonra geri qayıdır. Klaviaturanın üstündən də bir toxunuşla Qal/Avto dəyişmək olur.</string>
+    <string name="auto_start_title">Klaviaturanı açanda dərhal dinlə</string>
+    <string name="auto_start_description">VoiceTyping klaviaturasına keçən kimi mikrofon avtomatik başlasın. Parol xanalarında işləmir.</string>
     <string name="live_preview_title">Danışarkən canlı önizləmə</string>
     <string name="live_preview_description">Gemini Live səsi real vaxtda qəbul edərkən sözləri klaviaturada canlı göstərir. Yekun mətn Dayandır düyməsindən sonra tam keyfiyyətlə hazırlanır.</string>
     <string name="transcription_settings_save">Transkripsiya ayarlarını saxla</string>
@@ -94,6 +96,12 @@
     <string name="ime_chip_auto">Avto</string>
     <string name="ime_language_chip_description">Diktə dilini dəyiş, cari: %1$s</string>
     <string name="ime_mode_chip_description">Yazı rejimini dəyiş, cari: %1$s</string>
+    <string name="ime_mode_verbatim_short">Sözbəsöz</string>
+    <string name="ime_mode_smart_short">Ağıllı</string>
+    <string name="ime_chip_stay">● Qal</string>
+    <string name="ime_chip_auto_return">↩ Avto</string>
+    <string name="ime_auto_return_chip_on_description">Əvvəlki klaviaturaya avtomatik qayıtma aktivdir. Açıq qalmaq üçün toxun</string>
+    <string name="ime_auto_return_chip_off_description">Diktədən sonra VoiceTyping açıq qalır. Avtomatik qayıtmanı açmaq üçün toxun</string>
     <string name="ime_password_blocked">Parol xanasında səsli yazı bloklanır</string>
     <string name="ime_stop">Dayandır</string>
     <string name="ime_cancel">Ləğv et</string>

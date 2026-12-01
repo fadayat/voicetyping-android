@@ -7,7 +7,8 @@ data class TranscriptionConfig(
     val mode: TranscriptionMode = TranscriptionMode.VERBATIM,
     val customVocabulary: List<String> = emptyList(),
     val codeSwitchingEnglish: Boolean = true,
-    val autoReturnToPreviousKeyboard: Boolean = true,
+    val autoReturnToPreviousKeyboard: Boolean = false,
+    val autoStartOnOpen: Boolean = false,
     val showLivePreview: Boolean = false,
 ) {
     fun normalized(): TranscriptionConfig = copy(

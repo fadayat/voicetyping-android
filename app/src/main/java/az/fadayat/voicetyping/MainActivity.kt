@@ -153,6 +153,9 @@ fun VoiceTypingScreen(
     var autoReturnKeyboard by rememberSaveable(state.transcriptionConfig.autoReturnToPreviousKeyboard) {
         mutableStateOf(state.transcriptionConfig.autoReturnToPreviousKeyboard)
     }
+    var autoStartOnOpen by rememberSaveable(state.transcriptionConfig.autoStartOnOpen) {
+        mutableStateOf(state.transcriptionConfig.autoStartOnOpen)
+    }
     var showLivePreview by rememberSaveable(state.transcriptionConfig.showLivePreview) {
         mutableStateOf(state.transcriptionConfig.showLivePreview)
     }
@@ -166,6 +169,7 @@ fun VoiceTypingScreen(
         customVocabulary = vocabulary.lines(),
         codeSwitchingEnglish = codeSwitchingEnglish,
         autoReturnToPreviousKeyboard = autoReturnKeyboard,
+        autoStartOnOpen = autoStartOnOpen,
         showLivePreview = showLivePreview,
     ).normalized()
 
@@ -365,6 +369,18 @@ fun VoiceTypingScreen(
                         autoReturnKeyboard = enabled
                         onSaveTranscriptionSettings(
                             currentConfigSnapshot().copy(autoReturnToPreviousKeyboard = enabled),
+                            false,
+                        )
+                    },
+                )
+                ToggleRow(
+                    title = stringResource(R.string.auto_start_title),
+                    description = stringResource(R.string.auto_start_description),
+                    checked = autoStartOnOpen,
+                    onCheckedChange = { enabled ->
+                        autoStartOnOpen = enabled
+                        onSaveTranscriptionSettings(
+                            currentConfigSnapshot().copy(autoStartOnOpen = enabled),
                             false,
                         )
                     },

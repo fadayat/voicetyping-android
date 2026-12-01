@@ -61,6 +61,7 @@ internal class VoiceImeController(
 
     private var sessionJob: Job? = null
     private var preconnectJob: Job? = null
+    private var reloadSettingsJob: Job? = null
     private var watchdogJob: Job? = null
     private var timerJob: Job? = null
     private var activeAudioHandle: AudioCaptureHandle? = null
@@ -84,19 +85,24 @@ internal class VoiceImeController(
         lastCommittedLength = 0
         didCommitInCurrentEditor = false
         resetUiForCurrentField()
-        reloadSettings(shouldPreconnect = false)
+        reloadSettings(shouldPreconnect = false, shouldAutoStart = false)
     }
 
-    fun onStartInputView(isPassword: Boolean) {
+    fun onStartInputView(isPassword: Boolean, restarting: Boolean = false) {
         cancelActiveSession(resetToIdle = false)
         cancelPreconnect()
         passwordField = isPassword
         resetUiForCurrentField()
-        reloadSettings(shouldPreconnect = !isPassword)
+        reloadSettings(
+            shouldPreconnect = !isPassword,
+            shouldAutoStart = !isPassword && !restarting,
+        )
     }
 
     fun onFinishInputView() {
         editorGeneration++
+        reloadSettingsJob?.cancel()
+        reloadSettingsJob = null
         cancelActiveSession(resetToIdle = true)
         cancelPreconnect()
         lastFailedPcm = null
@@ -108,6 +114,8 @@ internal class VoiceImeController(
 
     fun onDestroy() {
         editorGeneration++
+        reloadSettingsJob?.cancel()
+        reloadSettingsJob = null
         cancelActiveSession(resetToIdle = false)
         cancelPreconnect()
         lastFailedPcm = null
@@ -231,6 +239,23 @@ internal class VoiceImeController(
         applyUpdatedConfig(currentConfig.copy(mode = nextMode))
     }
 
+    fun onToggleAutoReturn() {
+        if (passwordField) return
+        hapticFeedback(ImeHaptic.KEY_TAP)
+        val updated = currentConfig
+            .copy(autoReturnToPreviousKeyboard = !currentConfig.autoReturnToPreviousKeyboard)
+            .normalized()
+        currentConfig = updated
+        mutableUiState.update {
+            it.copy(autoReturnToPreviousKeyboard = updated.autoReturnToPreviousKeyboard)
+        }
+        scope.launch {
+            withContext(ioDispatcher) {
+                settingsRepository.save(updated)
+            }
+        }
+    }
+
     private fun applyUpdatedConfig(updated: TranscriptionConfig) {
         val normalized = updated.normalized()
         currentConfig = normalized
@@ -239,6 +264,7 @@ internal class VoiceImeController(
                 language = normalized.language,
                 mode = normalized.mode,
                 codeSwitchingEnglish = normalized.codeSwitchingEnglish,
+                autoReturnToPreviousKeyboard = normalized.autoReturnToPreviousKeyboard,
                 showLivePreview = normalized.showLivePreview,
             )
         }
@@ -539,7 +565,10 @@ internal class VoiceImeController(
 
                 if (currentConfig.autoReturnToPreviousKeyboard) {
                     delay(switchBackDelayMs)
-                    if (generation == editorGeneration && session == sessionGeneration) {
+                    if (generation == editorGeneration &&
+                        session == sessionGeneration &&
+                        currentConfig.autoReturnToPreviousKeyboard
+                    ) {
                         switchToPreviousIme()
                     }
                 }
@@ -582,9 +611,14 @@ internal class VoiceImeController(
         }
     }
 
-    private fun reloadSettings(shouldPreconnect: Boolean) {
+    private fun reloadSettings(
+        shouldPreconnect: Boolean,
+        shouldAutoStart: Boolean = false,
+    ) {
+        reloadSettingsJob?.cancel()
         val generation = editorGeneration
-        scope.launch {
+        val sessionAtStart = sessionGeneration
+        reloadSettingsJob = scope.launch {
             val loaded = withContext(ioDispatcher) { settingsRepository.get() }
             if (generation != editorGeneration) return@launch
             currentConfig = loaded
@@ -593,11 +627,31 @@ internal class VoiceImeController(
                     language = loaded.language,
                     mode = loaded.mode,
                     codeSwitchingEnglish = loaded.codeSwitchingEnglish,
+                    autoReturnToPreviousKeyboard = loaded.autoReturnToPreviousKeyboard,
                     showLivePreview = loaded.showLivePreview,
                     phase = if (passwordField) VoiceImePhase.PASSWORD_BLOCKED else it.phase,
                 )
             }
-            if (shouldPreconnect && !passwordField && hasMicPermission()) {
+            if (shouldAutoStart && loaded.autoStartOnOpen && !passwordField && hasMicPermission()) {
+                val apiKey = withContext(ioDispatcher) { apiKeyProvider() }
+                if (generation != editorGeneration ||
+                    sessionAtStart != sessionGeneration ||
+                    passwordField ||
+                    mutableUiState.value.phase != VoiceImePhase.IDLE
+                ) {
+                    return@launch
+                }
+                if (!apiKey.isNullOrBlank()) {
+                    startRecording()
+                    return@launch
+                }
+            }
+            if (shouldPreconnect &&
+                !passwordField &&
+                hasMicPermission() &&
+                sessionAtStart == sessionGeneration &&
+                mutableUiState.value.phase == VoiceImePhase.IDLE
+            ) {
                 startPreconnect(generation, loaded)
             }
         }
