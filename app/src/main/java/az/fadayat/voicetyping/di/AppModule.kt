@@ -5,9 +5,11 @@ import az.fadayat.voicetyping.data.AudioCaptureSource
 import az.fadayat.voicetyping.data.GeminiTranscriptionRepository
 import az.fadayat.voicetyping.data.PcmAudioSource
 import az.fadayat.voicetyping.data.SharedPreferencesTranscriptionSettingsRepository
+import az.fadayat.voicetyping.data.SharedPreferencesUsageStatsRepository
 import az.fadayat.voicetyping.domain.ElapsedClock
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
+import az.fadayat.voicetyping.domain.UsageStatsRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -39,6 +41,12 @@ abstract class RepositoryModule {
     abstract fun bindAudioCaptureSource(
         implementation: PcmAudioSource,
     ): AudioCaptureSource
+
+    @Binds
+    @Singleton
+    abstract fun bindUsageStatsRepository(
+        implementation: SharedPreferencesUsageStatsRepository,
+    ): UsageStatsRepository
 }
 
 @Module

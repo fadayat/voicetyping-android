@@ -672,6 +672,65 @@ class VoiceImeControllerTest {
         assertEquals(ImeActionType.SEND, harness.controller.uiState.value.actionType)
     }
 
+    @Test
+    fun recordsUsageDurationAndForwardsBluetoothMicPreferenceOnSuccess() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(
+            preferBluetoothMic = true,
+            autoReturnToPreviousKeyboard = false,
+        )
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInputView(isPassword = false)
+        runCurrent()
+
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        assertEquals(true, harness.audioSource.lastPreferBluetoothMic)
+
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.sealRecording(ByteArray(32_000) { 10 })
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Salam", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+
+        assertEquals(listOf(TranscriptionResult.Route.LIVE to 1_000L), harness.recordedUsage)
+    }
+
+    @Test
+    fun failedOrCancelledSessionDoesNotRecordUsage() = runTest {
+        val harness = createHarness(this)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        // Network failure should not record usage
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.sealRecording(ByteArray(32_000) { 10 })
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Failure(TranscriptionResult.FailureReason.NETWORK),
+        )
+        runCurrent()
+        assertTrue(harness.recordedUsage.isEmpty())
+
+        // Cancelled session should not record usage
+        harness.repository.resetDeferred()
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onCancelAction()
+        runCurrent()
+        assertTrue(harness.recordedUsage.isEmpty())
+    }
+
     private fun voicedChunk(): ByteArray = ByteArray(1_600) { 10 }
 
     private fun createHarness(
@@ -690,6 +749,7 @@ class VoiceImeControllerTest {
         val deleted = mutableListOf<Int>()
         val cursorMoves = mutableListOf<Int>()
         val haptics = mutableListOf<ImeHaptic>()
+        val recordedUsage = mutableListOf<Pair<TranscriptionResult.Route, Long>>()
         var backspaceKeyCount = 0
         var clearAllCalls = 0
         var switchedBack = false
@@ -729,6 +789,9 @@ class VoiceImeControllerTest {
                 cursorMoves += direction
                 true
             },
+            onUsageRecorded = { route, durationMs ->
+                recordedUsage += route to durationMs
+            },
         )
 
         return Harness(
@@ -741,6 +804,7 @@ class VoiceImeControllerTest {
             deletedCounts = deleted,
             cursorMoves = cursorMoves,
             haptics = haptics,
+            recordedUsage = recordedUsage,
             getBackspaceKeyCount = { backspaceKeyCount },
             getClearAllCalls = { clearAllCalls },
             isSwitchedBack = { switchedBack },
@@ -757,6 +821,7 @@ class VoiceImeControllerTest {
         val deletedCounts: MutableList<Int>,
         val cursorMoves: MutableList<Int>,
         val haptics: MutableList<ImeHaptic>,
+        val recordedUsage: MutableList<Pair<TranscriptionResult.Route, Long>>,
         private val getBackspaceKeyCount: () -> Int,
         private val getClearAllCalls: () -> Int,
         private val isSwitchedBack: () -> Boolean,
@@ -776,6 +841,7 @@ class VoiceImeControllerTest {
 
     private class FakeAudioSource : AudioCaptureSource {
         var sessionCount = 0
+        var lastPreferBluetoothMic: Boolean? = null
         var cancelledImmediately = false
         private var onStartedCallback: () -> Unit = {}
         private var onCaptureEndedCallback: (CaptureEndReason) -> Unit = {}
@@ -783,10 +849,12 @@ class VoiceImeControllerTest {
         private var completionDeferred = CompletableDeferred<Unit>()
 
         override fun createSession(
+            preferBluetoothMic: Boolean,
             onStarted: () -> Unit,
             onCaptureEnded: (CaptureEndReason) -> Unit,
         ): AudioCaptureHandle {
             sessionCount++
+            lastPreferBluetoothMic = preferBluetoothMic
             cancelledImmediately = false
             onStartedCallback = onStarted
             onCaptureEndedCallback = onCaptureEnded

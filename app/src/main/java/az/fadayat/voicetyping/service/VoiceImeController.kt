@@ -53,6 +53,7 @@ internal class VoiceImeController(
     private val sendBackspaceKey: () -> Boolean = { deleteBackward(1) },
     private val clearAllText: () -> Boolean = { false },
     private val moveCursor: (Int) -> Boolean = { false },
+    private val onUsageRecorded: (TranscriptionResult.Route, Long) -> Unit = { _, _ -> },
 ) {
     private val mutableUiState = MutableStateFlow(VoiceImeUiState())
     val uiState: StateFlow<VoiceImeUiState> = mutableUiState.asStateFlow()
@@ -474,6 +475,7 @@ internal class VoiceImeController(
                 }
 
                 val handle = audioSource.createSession(
+                    preferBluetoothMic = config.preferBluetoothMic,
                     onStarted = {
                         scope.launch {
                             if (generation == editorGeneration &&
@@ -696,6 +698,16 @@ internal class VoiceImeController(
                     return
                 }
 
+                val pcmBytes = currentSessionSealedPcm?.size?.toLong() ?: 0L
+                val audioDurationMs = if (pcmBytes > 0L) {
+                    pcmBytes * 1_000L / PCM_BYTES_PER_SECOND
+                } else {
+                    duration(micStartedAtMs, stopRequestedAtMs).coerceAtLeast(0L)
+                }
+                if (audioDurationMs > 0L) {
+                    onUsageRecorded(result.route, audioDurationMs)
+                }
+
                 lastFailedPcm = null
                 currentSessionSealedPcm = null
                 didCommitInCurrentEditor = true
@@ -894,6 +906,7 @@ internal class VoiceImeController(
         private const val DEFAULT_SWITCH_BACK_DELAY_MS = 220L
         private const val TIMER_TICK_MS = 250L
         private const val LEVEL_THROTTLE_MS = 50L
+        private const val PCM_BYTES_PER_SECOND = 32_000L
         private const val HOLD_TO_SPEAK_THRESHOLD_MS = 400L
         private const val BACKSPACE_REPEAT_INITIAL_DELAY_MS = 350L
         private const val BACKSPACE_FAST_THRESHOLD_MS = 950L

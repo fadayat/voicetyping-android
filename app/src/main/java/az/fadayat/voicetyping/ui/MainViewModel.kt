@@ -13,9 +13,11 @@ import az.fadayat.voicetyping.R
 import az.fadayat.voicetyping.data.SecureApiKeyStore
 import az.fadayat.voicetyping.di.IoDispatcher
 import az.fadayat.voicetyping.domain.ApiKeyVerificationResult
+import az.fadayat.voicetyping.domain.MonthlyUsageStats
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
+import az.fadayat.voicetyping.domain.UsageStatsRepository
 import az.fadayat.voicetyping.service.VoiceInputMethodService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,6 +39,7 @@ class MainViewModel @Inject constructor(
     private val apiKeyStore: SecureApiKeyStore,
     private val settingsRepository: TranscriptionSettingsRepository,
     private val transcriptionRepository: TranscriptionRepository,
+    private val usageStatsRepository: UsageStatsRepository,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(MainUiState())
@@ -59,6 +62,7 @@ class MainViewModel @Inject constructor(
                     isImeEnabled = snapshot.isImeEnabled,
                     isImeSelected = snapshot.isImeSelected,
                     transcriptionConfig = snapshot.transcriptionConfig,
+                    monthlyUsage = snapshot.monthlyUsage,
                     apiKeyVerificationState = if (snapshot.hasApiKey) {
                         current.apiKeyVerificationState
                     } else {
@@ -147,6 +151,17 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun resetUsageStats() {
+        viewModelScope.launch {
+            withContext(ioDispatcher) { usageStatsRepository.resetCurrentMonth() }
+            refresh()
+        }
+    }
+
+    fun showMessage(message: String) {
+        mutableEvents.tryEmit(MainUiEvent.Message(message))
+    }
+
     private fun readStateSnapshot(): RefreshSnapshot {
         val expected = ComponentName(context, VoiceInputMethodService::class.java)
         val inputMethodManager = context.getSystemService(InputMethodManager::class.java)
@@ -166,6 +181,7 @@ class MainViewModel @Inject constructor(
             } == true,
             isImeSelected = selected == expected,
             transcriptionConfig = settingsRepository.get(),
+            monthlyUsage = usageStatsRepository.getCurrentMonth(),
         )
     }
 
@@ -175,5 +191,6 @@ class MainViewModel @Inject constructor(
         val isImeEnabled: Boolean,
         val isImeSelected: Boolean,
         val transcriptionConfig: TranscriptionConfig,
+        val monthlyUsage: MonthlyUsageStats,
     )
 }

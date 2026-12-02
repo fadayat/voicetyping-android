@@ -3,7 +3,7 @@
 > **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
 
 - **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
-- **Target version:** `3.0.5` (`versionCode = 14`)
+- **Target version:** `3.1.0` (`versionCode = 15`)
 - **Last updated:** 2026-12-02 (Asia/Baku)
 
 ---
@@ -52,7 +52,7 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 ```
 
 ### Non-Negotiable Security & Privacy Invariants
-- **Permissions:** Strictly `INTERNET` and `RECORD_AUDIO` in `AndroidManifest.xml`. No overlay, no Accessibility, no foreground service, no clipboard access.
+- **Permissions:** Strictly `INTERNET`, `RECORD_AUDIO`, and opt-in audio/Bluetooth routing (`MODIFY_AUDIO_SETTINGS`, `BLUETOOTH` maxSdk=30, `BLUETOOTH_CONNECT`) in `AndroidManifest.xml`. No overlay, no Accessibility, no foreground service, no clipboard access.
 - **Zero Editor Inspection:** Never call `getTextBeforeCursor`, `getTextAfterCursor`, or `getExtractedText`.
 - **Password Field Protection:** `EditorSecurity.isPasswordInput` blocks recording, text insertion, and Live preconnect.
 - **No Disk Audio/Transcript Persistence:** In-RAM retry PCM buffer (`lastFailedPcm`) lives strictly in volatile memory and is wiped on commit, new recording, editor change, IME hide, password field, and `onDestroy`.
@@ -96,10 +96,17 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 
 ## 5. Verification Summary & Remaining Real-Phone QA
 
-- **Artifact:** `dist/VoiceTyping-Android-v3.0.5.apk` (`versionCode = 14`, `versionName = "3.0.5-debug"`)
-- **SHA-256:** `bc4c0c1181d6c0ebf34b3508f26b510005f45abcd4a1424c822e75417d6795d3`
-- **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
-- **Automated Checks:** `68/68` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 845`) with zero `AndroidRuntime` fatal errors.
+- **Artifacts:**
+  - Release (signed, R8-minified, `1.4M`): `dist/VoiceTyping-Android-v3.1.0-release.apk` (`versionCode = 15`, `versionName = "3.1.0"`, SHA-256 `ec11688abbf51b6a5e57d31ea08217e069e9c099c115b5d62aa1703e7d73259b`)
+  - Debug: `dist/VoiceTyping-Android-v3.1.0-debug.apk` (`versionCode = 15`, `versionName = "3.1.0-debug"`, SHA-256 `063a1ed3e68a4bc9b5f34f5db40d90e9ca7af006807bada85991fb3e5347ab58`)
+- **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH` (`maxSdkVersion=30`), `BLUETOOTH_CONNECT`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'` and non-debuggable Release manifest; `apksigner verify` confirms APK Signature Scheme v2; zero embedded `AIza...` keys or editor inspection calls.
+- **Automated Checks:** `71/71` JVM unit tests passed; `7/7` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `SharedPreferencesUsageStatsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug`, `lintVitalRelease`, `assembleDebug`, and `assembleRelease` succeeded cleanly; Release R8 `MainActivity` cold launch clean (`TotalTime: 231`) with zero `AndroidRuntime` fatal errors.
+- **v3.1.0 Polish, Paid-Tier Usage Tracker, Opt-In BT Mic & Signed Release:**
+  - Set `keepScreenOn = true` during `STARTING_MIC` / `RECORDING` / `PROCESSING` in `VoiceImeView` (cleared on exit/detach) so long dictations never hit Android screen timeout.
+  - Added `RippleDrawable` tactile feedback on all interactive IME buttons and Android 12+ (`API 31+`) Material You dynamic colors in both `VoiceImeView` and `Theme.kt` (curated fallback on API 26–30).
+  - Added local monthly Paid-Tier usage/cost counter (`MonthlyUsageStats`, `UsageStatsRepository`, `SharedPreferencesUsageStatsRepository`, `MainActivity` card + reset button) tracking only duration & count per `"YYYY-MM"` with auto-rollover and zero stored audio/text.
+  - Added opt-in Bluetooth headset microphone routing (`preferBluetoothMic = false` default, API 31+ `BLUETOOTH_CONNECT` runtime check + `setCommunicationDevice`, API 26–30 SCO fallback, guaranteed cleanup in `finally` before `abandonAudioFocus`).
+  - Configured local gitignored release signing (`keystore.properties`) and OkHttp R8 rules for signed `assembleRelease`.
 - **v3.0.5 Gboard-Comfort Keyboard UX:**
   - Removed distracting live-preview placeholder messages (`"words will appear here..."`) and kept silent 2-line height reserve until real interim text arrives, avoiding visual noise and layout jump.
   - Added Gboard-style 3-stage `⌫` backspace (`KEYCODE_DEL` tap, accelerating repeat from `350ms`, then `LONG_PRESS_ACTION` haptic + `selectAll`/`KEYCODE_DEL` clear-all at `>= 1600ms` with chunk `deleteBackward(8)` fallback) without reading editor contents.
@@ -139,3 +146,4 @@ If resuming later:
 - **2026-11-28 (v3.0.3 2-line live preview tail fix):** Added `LivePreviewTailFitter` + `StaticLayout.Builder` exact line-start measurement inside `VoiceImeView` (`minLines = 2`, `maxLines = 2`, `ellipsize = null`, layout cache + width-change listener) so long dictations keep the newest 2 lines visible behind `"… "`. Verified `55/55` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.3.apk` (`versionCode = 12`).
 - **2026-12-01 (v3.0.4 "Qızıl Orta" UX upgrade):** Set fresh-install default `autoReturnToPreviousKeyboard = false` (Stay open), added live `● Stay` / `↩ Auto` (`● Qal` / `↩ Avto`) chip on the compact 360dp-safe IME top bar, and added opt-in `autoStartOnOpen` setting to start listening automatically on fresh keyboard open with strict safety guards. Verified `61/61` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, APK security audit, and `dist/VoiceTyping-Android-v3.0.4.apk` (`versionCode = 13`).
 - **2026-12-02 (v3.0.5 Gboard-comfort UX upgrade):** Removed live-preview placeholder text, added 3-stage `⌫` backspace (tap, accelerating repeat, `>= 1.6s` selectAll+DEL clear-all with chunk fallback), added bottom quick punctuation + spacebar cursor trackpad row, added Hold-to-Speak (`>= 400ms`) alongside Tap-to-Speak, and added dynamic `EditorInfo` smart action key (`➤`/`⌕`/`✓`/`→`/`⇥`/`↵`). Verified `68/68` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, APK security audit, and `dist/VoiceTyping-Android-v3.0.5.apk` (`versionCode = 14`).
+- **2026-12-02 (v3.1.0 polish, usage counter, opt-in BT mic & signed Release):** Added `keepScreenOn` during active capture/processing, `RippleDrawable` + API 31+ Material You dynamic colors across IME and Compose theme, local monthly Paid-Tier usage/cost counter (`UsageStatsRepository` + `MainActivity` card/reset), opt-in Bluetooth headset mic routing (`PcmAudioSource` + runtime `BLUETOOTH_CONNECT`), and signed R8-minified `assembleRelease` (`versionCode = 15`). Verified `71/71` JVM unit tests, `lintDebug`, `lintVitalRelease`, `7/7` Android 14 emulator tests, Release R8 emulator smoke launch (`TotalTime: 231`), `apksigner` & `aapt2` audits, and packaged `dist/VoiceTyping-Android-v3.1.0-release.apk` + `dist/VoiceTyping-Android-v3.1.0-debug.apk`.

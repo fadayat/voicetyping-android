@@ -2,10 +2,14 @@ package az.fadayat.voicetyping.service
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -107,8 +111,8 @@ internal class VoiceImeView(
         textSize = 13f
         isAllCaps = false
         minHeight = dp(48)
-        setTextColor(palette.primaryText)
-        background = pillDrawable(palette.warningSurface, dp(14f))
+        setTextColor(Color.WHITE)
+        background = interactivePillDrawable(palette.warningSurface, dp(14f))
         setPadding(dp(16), dp(8), dp(16), dp(8))
         setOnClickListener { onRetryLastRecording() }
         visibility = View.GONE
@@ -122,7 +126,7 @@ internal class VoiceImeView(
         minHeight = dp(52)
         minWidth = dp(56)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(16f))
+        background = interactivePillDrawable(palette.chipBg, dp(16f))
         setPadding(dp(12), 0, dp(12), 0)
         setOnClickListener { onUndoLastCommit() }
     }
@@ -134,7 +138,7 @@ internal class VoiceImeView(
         isAllCaps = false
         minHeight = dp(52)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(16f))
+        background = interactivePillDrawable(palette.chipBg, dp(16f))
         setPadding(dp(16), 0, dp(16), 0)
         setOnClickListener { onCancelAction() }
     }
@@ -144,8 +148,8 @@ internal class VoiceImeView(
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
         minHeight = dp(52)
-        setTextColor(Color.WHITE)
-        background = pillDrawable(palette.primary, dp(18f))
+        setTextColor(palette.primaryText)
+        background = interactivePillDrawable(palette.primary, dp(18f))
         setOnClickListener {
             if (handledPrimaryByTouch) {
                 handledPrimaryByTouch = false
@@ -187,7 +191,7 @@ internal class VoiceImeView(
         minHeight = dp(52)
         minWidth = dp(52)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(16f))
+        background = interactivePillDrawable(palette.chipBg, dp(16f))
         setOnClickListener {
             if (handledBackspaceByTouch) {
                 handledBackspaceByTouch = false
@@ -229,7 +233,7 @@ internal class VoiceImeView(
         minHeight = dp(52)
         minWidth = dp(52)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(16f))
+        background = interactivePillDrawable(palette.chipBg, dp(16f))
         setOnClickListener { onEnter() }
     }
 
@@ -245,7 +249,7 @@ internal class VoiceImeView(
         isAllCaps = false
         minHeight = dp(44)
         setTextColor(palette.textSecondary)
-        background = pillDrawable(palette.chipBg, dp(14f))
+        background = interactivePillDrawable(palette.chipBg, dp(14f))
         setOnClickListener {
             if (handledSpaceByTouch) {
                 handledSpaceByTouch = false
@@ -324,8 +328,8 @@ internal class VoiceImeView(
         textSize = 15f
         isAllCaps = false
         minHeight = dp(52)
-        setTextColor(Color.WHITE)
-        background = pillDrawable(palette.primary, dp(16f))
+        setTextColor(palette.primaryText)
+        background = interactivePillDrawable(palette.primary, dp(16f))
         setOnClickListener { onSwitchBack() }
         visibility = View.GONE
     }
@@ -422,6 +426,7 @@ internal class VoiceImeView(
     }
 
     override fun onDetachedFromWindow() {
+        keepScreenOn = false
         onBackspacePressEnd()
         onPrimaryPressCancel()
         super.onDetachedFromWindow()
@@ -433,6 +438,7 @@ internal class VoiceImeView(
             VoiceImePhase.RECORDING,
             VoiceImePhase.PROCESSING,
         )
+        keepScreenOn = busy
 
         languageChip.text = languageShortLabel(state.language, state.codeSwitchingEnglish)
         languageChip.contentDescription = context.getString(
@@ -452,12 +458,12 @@ internal class VoiceImeView(
 
         if (!state.autoReturnToPreviousKeyboard) {
             autoReturnChip.text = context.getString(R.string.ime_chip_stay)
-            autoReturnChip.background = pillDrawable(palette.activeChipBg, dp(12f))
+            autoReturnChip.background = interactivePillDrawable(palette.activeChipBg, dp(12f))
             autoReturnChip.setTextColor(palette.activeChipText)
             autoReturnChip.contentDescription = context.getString(R.string.ime_auto_return_chip_off_description)
         } else {
             autoReturnChip.text = context.getString(R.string.ime_chip_auto_return)
-            autoReturnChip.background = pillDrawable(palette.chipBg, dp(12f))
+            autoReturnChip.background = interactivePillDrawable(palette.chipBg, dp(12f))
             autoReturnChip.setTextColor(palette.textPrimary)
             autoReturnChip.contentDescription = context.getString(R.string.ime_auto_return_chip_on_description)
         }
@@ -553,37 +559,37 @@ internal class VoiceImeView(
                 ImeActionType.SEND -> {
                     enterButton.text = "➤"
                     enterButton.contentDescription = context.getString(R.string.ime_action_send_description)
-                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.activeChipBg, dp(16f))
                     enterButton.setTextColor(palette.activeChipText)
                 }
                 ImeActionType.SEARCH -> {
                     enterButton.text = "⌕"
                     enterButton.contentDescription = context.getString(R.string.ime_action_search_description)
-                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.activeChipBg, dp(16f))
                     enterButton.setTextColor(palette.activeChipText)
                 }
                 ImeActionType.GO -> {
                     enterButton.text = "→"
                     enterButton.contentDescription = context.getString(R.string.ime_action_go_description)
-                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.activeChipBg, dp(16f))
                     enterButton.setTextColor(palette.activeChipText)
                 }
                 ImeActionType.DONE -> {
                     enterButton.text = "✓"
                     enterButton.contentDescription = context.getString(R.string.ime_action_done_description)
-                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.activeChipBg, dp(16f))
                     enterButton.setTextColor(palette.activeChipText)
                 }
                 ImeActionType.NEXT -> {
                     enterButton.text = "⇥"
                     enterButton.contentDescription = context.getString(R.string.ime_action_next_description)
-                    enterButton.background = pillDrawable(palette.chipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.chipBg, dp(16f))
                     enterButton.setTextColor(palette.textPrimary)
                 }
                 ImeActionType.NEWLINE -> {
                     enterButton.text = "↵"
                     enterButton.contentDescription = context.getString(R.string.ime_enter_description)
-                    enterButton.background = pillDrawable(palette.chipBg, dp(16f))
+                    enterButton.background = interactivePillDrawable(palette.chipBg, dp(16f))
                     enterButton.setTextColor(palette.textPrimary)
                 }
             }
@@ -592,25 +598,29 @@ internal class VoiceImeView(
                 VoiceImePhase.STARTING_MIC -> {
                     primaryButton.text = context.getString(R.string.ime_starting_mic)
                     primaryButton.contentDescription = context.getString(R.string.ime_starting_mic)
-                    primaryButton.background = pillDrawable(palette.disabledButton, dp(18f))
+                    primaryButton.setTextColor(palette.textSecondary)
+                    primaryButton.background = interactivePillDrawable(palette.disabledButton, dp(18f))
                     primaryButton.isEnabled = true
                 }
                 VoiceImePhase.RECORDING -> {
                     primaryButton.text = context.getString(R.string.ime_stop)
                     primaryButton.contentDescription = context.getString(R.string.ime_stop_description)
-                    primaryButton.background = pillDrawable(palette.recordingCrimson, dp(18f))
+                    primaryButton.setTextColor(Color.WHITE)
+                    primaryButton.background = interactivePillDrawable(palette.recordingCrimson, dp(18f))
                     primaryButton.isEnabled = true
                 }
                 VoiceImePhase.PROCESSING -> {
                     primaryButton.text = context.getString(R.string.ime_processing)
                     primaryButton.contentDescription = context.getString(R.string.ime_processing)
-                    primaryButton.background = pillDrawable(palette.disabledButton, dp(18f))
+                    primaryButton.setTextColor(palette.textSecondary)
+                    primaryButton.background = interactivePillDrawable(palette.disabledButton, dp(18f))
                     primaryButton.isEnabled = false
                 }
                 else -> {
                     primaryButton.text = context.getString(R.string.ime_speak)
                     primaryButton.contentDescription = context.getString(R.string.ime_start_description)
-                    primaryButton.background = pillDrawable(palette.primary, dp(18f))
+                    primaryButton.setTextColor(palette.primaryText)
+                    primaryButton.background = interactivePillDrawable(palette.primary, dp(18f))
                     primaryButton.isEnabled = true
                 }
             }
@@ -719,7 +729,7 @@ internal class VoiceImeView(
         minWidth = dp(42)
         setPadding(0, 0, 0, 0)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(14f))
+        background = interactivePillDrawable(palette.chipBg, dp(14f))
         setOnClickListener { onQuickText(symbol) }
     }
 
@@ -735,10 +745,17 @@ internal class VoiceImeView(
         minHeight = dp(48)
         minWidth = dp(44)
         setTextColor(palette.textPrimary)
-        background = pillDrawable(palette.chipBg, dp(12f))
+        background = interactivePillDrawable(palette.chipBg, dp(12f))
         setPadding(dp(8), 0, dp(8), 0)
         setOnClickListener { onClick() }
     }
+
+    private fun interactivePillDrawable(color: Int, radiusPx: Float): Drawable =
+        RippleDrawable(
+            ColorStateList.valueOf(palette.ripple),
+            pillDrawable(color, radiusPx),
+            pillDrawable(Color.WHITE, radiusPx),
+        )
 
     private fun pillDrawable(color: Int, radiusPx: Float): GradientDrawable =
         GradientDrawable().apply {
@@ -766,11 +783,55 @@ internal class VoiceImeView(
         val warningSurface: Int,
         val warningText: Int,
         val disabledButton: Int,
+        val ripple: Int,
     ) {
         companion object {
             fun forContext(context: Context): Palette {
                 val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
                 val dark = nightMode == Configuration.UI_MODE_NIGHT_YES
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        return if (dark) {
+                            Palette(
+                                surface = context.getColor(android.R.color.system_neutral1_900),
+                                chipBg = context.getColor(android.R.color.system_neutral2_800),
+                                activeChipBg = context.getColor(android.R.color.system_accent1_800),
+                                activeChipText = context.getColor(android.R.color.system_accent1_100),
+                                textPrimary = context.getColor(android.R.color.system_neutral1_50),
+                                textSecondary = context.getColor(android.R.color.system_neutral2_200),
+                                textMuted = context.getColor(android.R.color.system_neutral2_400),
+                                primary = context.getColor(android.R.color.system_accent1_200),
+                                primaryText = context.getColor(android.R.color.system_accent1_900),
+                                recordingCrimson = Color.rgb(229, 72, 77),
+                                successColor = Color.rgb(70, 198, 133),
+                                errorColor = Color.rgb(255, 135, 135),
+                                warningSurface = Color.rgb(69, 43, 30),
+                                warningText = Color.rgb(255, 190, 120),
+                                disabledButton = context.getColor(android.R.color.system_neutral2_700),
+                                ripple = Color.argb(48, 255, 255, 255),
+                            )
+                        } else {
+                            Palette(
+                                surface = context.getColor(android.R.color.system_neutral1_50),
+                                chipBg = context.getColor(android.R.color.system_neutral2_100),
+                                activeChipBg = context.getColor(android.R.color.system_accent1_100),
+                                activeChipText = context.getColor(android.R.color.system_accent1_900),
+                                textPrimary = context.getColor(android.R.color.system_neutral1_900),
+                                textSecondary = context.getColor(android.R.color.system_neutral2_700),
+                                textMuted = context.getColor(android.R.color.system_neutral2_500),
+                                primary = context.getColor(android.R.color.system_accent1_600),
+                                primaryText = Color.WHITE,
+                                recordingCrimson = Color.rgb(211, 47, 47),
+                                successColor = Color.rgb(29, 131, 82),
+                                errorColor = Color.rgb(186, 26, 26),
+                                warningSurface = Color.rgb(186, 86, 26),
+                                warningText = Color.rgb(156, 75, 0),
+                                disabledButton = context.getColor(android.R.color.system_neutral2_200),
+                                ripple = Color.argb(34, 0, 0, 0),
+                            )
+                        }
+                    }
+                }
                 return if (dark) {
                     Palette(
                         surface = Color.rgb(22, 24, 29),
@@ -788,6 +849,7 @@ internal class VoiceImeView(
                         warningSurface = Color.rgb(69, 43, 30),
                         warningText = Color.rgb(255, 190, 120),
                         disabledButton = Color.rgb(55, 61, 74),
+                        ripple = Color.argb(48, 255, 255, 255),
                     )
                 } else {
                     Palette(
@@ -806,6 +868,7 @@ internal class VoiceImeView(
                         warningSurface = Color.rgb(186, 86, 26),
                         warningText = Color.rgb(156, 75, 0),
                         disabledButton = Color.rgb(164, 170, 181),
+                        ripple = Color.argb(34, 0, 0, 0),
                     )
                 }
             }

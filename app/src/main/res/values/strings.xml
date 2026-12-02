@@ -61,8 +61,15 @@
     <string name="auto_start_description">Start recording as soon as you switch to VoiceTyping. Skips password fields.</string>
     <string name="live_preview_title">Live preview while speaking</string>
     <string name="live_preview_description">Shows words on the keyboard in real time while Gemini Live streams your speech. Final text is still finalized cleanly when you tap Stop.</string>
+    <string name="bluetooth_mic_title">Bluetooth headset microphone</string>
+    <string name="bluetooth_mic_description">Prefer a connected Bluetooth earbud or headset mic when speaking. Falls back to the phone mic automatically.</string>
     <string name="transcription_settings_save">Save transcription settings</string>
     <string name="transcription_settings_saved">Transcription settings saved</string>
+
+    <string name="section_monthly_usage">Monthly usage (local estimate)</string>
+    <string name="usage_stats_summary">This month (%1$s): %2$.1f min · ~$%3$.2f (%4$d dictations)</string>
+    <string name="usage_stats_note">Estimated at Paid Tier rates (~$0.009/min Live, ~$0.005/min Batch). Counts duration only on this device; no audio or text is stored.</string>
+    <string name="usage_stats_reset">Reset counter</string>
 
     <string name="section_test_box">4. Quick dictation test</string>
     <string name="test_box_label">Test field</string>
@@ -122,6 +129,7 @@
     <string name="ime_switch_back_short">⌨ Back</string>
     <string name="ime_settings">Settings</string>
     <string name="error_microphone_permission_settings">Allow microphone access in the app settings</string>
+    <string name="error_bluetooth_permission">Bluetooth permission is needed to use a headset microphone</string>
     <string name="error_api_key_missing">Save your Gemini API key in the app</string>
     <string name="error_microphone_permission">Microphone permission is missing</string>
     <string name="error_network">Check your network connection</string>

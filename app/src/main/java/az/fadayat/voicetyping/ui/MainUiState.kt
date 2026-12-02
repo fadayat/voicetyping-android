@@ -1,5 +1,6 @@
 package az.fadayat.voicetyping.ui
 
+import az.fadayat.voicetyping.domain.MonthlyUsageStats
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 
 enum class ApiKeyVerificationState {
@@ -20,6 +21,7 @@ data class MainUiState(
     val isImeSelected: Boolean = false,
     val transcriptionConfig: TranscriptionConfig = TranscriptionConfig(),
     val apiKeyVerificationState: ApiKeyVerificationState = ApiKeyVerificationState.IDLE,
+    val monthlyUsage: MonthlyUsageStats? = null,
 ) {
     val canChooseKeyboard: Boolean
         get() = hasApiKey && hasMicrophonePermission && isImeEnabled

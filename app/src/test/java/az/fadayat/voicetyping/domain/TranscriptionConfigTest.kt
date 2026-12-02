@@ -86,5 +86,6 @@ class TranscriptionConfigTest {
         assertFalse(defaults.autoReturnToPreviousKeyboard)
         assertFalse(defaults.autoStartOnOpen)
         assertFalse(defaults.showLivePreview)
+        assertFalse(defaults.preferBluetoothMic)
     }
 }

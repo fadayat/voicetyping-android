@@ -2,6 +2,8 @@ package az.fadayat.voicetyping
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -11,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import az.fadayat.voicetyping.domain.MonthlyUsageStats
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
@@ -87,9 +91,21 @@ class MainActivity : ComponentActivity() {
             VoiceTypingTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
+                var pendingBluetoothSnapshot by remember { mutableStateOf<TranscriptionConfig?>(null) }
                 val microphoneLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { viewModel.refresh() }
+                val bluetoothLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    val pending = pendingBluetoothSnapshot
+                    pendingBluetoothSnapshot = null
+                    if (granted && pending != null) {
+                        viewModel.saveTranscriptionSettings(pending.copy(preferBluetoothMic = true), false)
+                    } else if (!granted) {
+                        viewModel.showMessage(getString(R.string.error_bluetooth_permission))
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     viewModel.events.collect { event ->
@@ -106,6 +122,23 @@ class MainActivity : ComponentActivity() {
                     onClearApiKey = viewModel::clearApiKey,
                     onVerifyApiKey = viewModel::verifyApiKey,
                     onSaveTranscriptionSettings = viewModel::saveTranscriptionSettings,
+                    onEnableBluetoothMic = { snapshot ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.BLUETOOTH_CONNECT,
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            pendingBluetoothSnapshot = snapshot
+                            bluetoothLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        } else {
+                            viewModel.saveTranscriptionSettings(
+                                snapshot.copy(preferBluetoothMic = true),
+                                false,
+                            )
+                        }
+                    },
+                    onResetUsageStats = viewModel::resetUsageStats,
                     onRequestMicrophone = {
                         microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
@@ -138,6 +171,8 @@ fun VoiceTypingScreen(
     onChooseKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
     onVerifyApiKey: () -> Unit = {},
+    onEnableBluetoothMic: ((TranscriptionConfig) -> Unit)? = null,
+    onResetUsageStats: () -> Unit = {},
 ) {
     var apiKey by rememberSaveable { mutableStateOf("") }
     var testDictationText by rememberSaveable { mutableStateOf("") }
@@ -159,6 +194,9 @@ fun VoiceTypingScreen(
     var showLivePreview by rememberSaveable(state.transcriptionConfig.showLivePreview) {
         mutableStateOf(state.transcriptionConfig.showLivePreview)
     }
+    var preferBluetoothMic by rememberSaveable(state.transcriptionConfig.preferBluetoothMic) {
+        mutableStateOf(state.transcriptionConfig.preferBluetoothMic)
+    }
     var vocabulary by rememberSaveable(state.transcriptionConfig.customVocabulary) {
         mutableStateOf(state.transcriptionConfig.customVocabulary.joinToString("\n"))
     }
@@ -171,6 +209,7 @@ fun VoiceTypingScreen(
         autoReturnToPreviousKeyboard = autoReturnKeyboard,
         autoStartOnOpen = autoStartOnOpen,
         showLivePreview = showLivePreview,
+        preferBluetoothMic = preferBluetoothMic,
     ).normalized()
 
     Scaffold(
@@ -397,6 +436,28 @@ fun VoiceTypingScreen(
                         )
                     },
                 )
+                ToggleRow(
+                    title = stringResource(R.string.bluetooth_mic_title),
+                    description = stringResource(R.string.bluetooth_mic_description),
+                    checked = preferBluetoothMic,
+                    onCheckedChange = { enabled ->
+                        if (!enabled) {
+                            preferBluetoothMic = false
+                            onSaveTranscriptionSettings(
+                                currentConfigSnapshot().copy(preferBluetoothMic = false),
+                                false,
+                            )
+                        } else if (onEnableBluetoothMic != null) {
+                            onEnableBluetoothMic(currentConfigSnapshot())
+                        } else {
+                            preferBluetoothMic = true
+                            onSaveTranscriptionSettings(
+                                currentConfigSnapshot().copy(preferBluetoothMic = true),
+                                false,
+                            )
+                        }
+                    },
+                )
                 Button(
                     onClick = {
                         onSaveTranscriptionSettings(currentConfigSnapshot(), true)
@@ -405,6 +466,13 @@ fun VoiceTypingScreen(
                 ) {
                     Text(stringResource(R.string.transcription_settings_save))
                 }
+            }
+
+            state.monthlyUsage?.let { usage ->
+                UsageStatsCard(
+                    usage = usage,
+                    onReset = onResetUsageStats,
+                )
             }
 
             SectionCard(title = stringResource(R.string.section_test_box)) {
@@ -429,6 +497,39 @@ fun VoiceTypingScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun UsageStatsCard(
+    usage: MonthlyUsageStats,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionCard(
+        title = stringResource(R.string.section_monthly_usage),
+        modifier = modifier,
+    ) {
+        Text(
+            text = stringResource(
+                R.string.usage_stats_summary,
+                usage.yearMonth,
+                usage.totalMinutes,
+                usage.estimatedCostUsd,
+                usage.requestCount,
+            ),
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = stringResource(R.string.usage_stats_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (usage.requestCount > 0) {
+            TextButton(onClick = onReset) {
+                Text(stringResource(R.string.usage_stats_reset))
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import az.fadayat.voicetyping.VoiceTypingScreen
+import az.fadayat.voicetyping.domain.MonthlyUsageStats
 import az.fadayat.voicetyping.domain.TranscriptionConfig
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
@@ -85,6 +86,12 @@ class VoiceTypingScreenTest {
                             mode = TranscriptionMode.SMART,
                             customVocabulary = listOf("VoiceTyping", "Kubernetes"),
                         ),
+                        monthlyUsage = MonthlyUsageStats(
+                            yearMonth = "2026-12",
+                            liveAudioMs = 60_000L,
+                            batchAudioMs = 0L,
+                            requestCount = 2,
+                        ),
                     ),
                     snackbarHostState = remember { SnackbarHostState() },
                     onSaveApiKey = {},
@@ -104,6 +111,12 @@ class VoiceTypingScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("Live preview while speaking")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Bluetooth headset microphone")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly usage (local estimate)")
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("4. Quick dictation test").performScrollTo().assertIsDisplayed()

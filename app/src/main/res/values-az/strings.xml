@@ -60,8 +60,15 @@
     <string name="auto_start_description">VoiceTyping klaviaturasına keçən kimi mikrofon avtomatik başlasın. Parol xanalarında işləmir.</string>
     <string name="live_preview_title">Danışarkən canlı önizləmə</string>
     <string name="live_preview_description">Gemini Live səsi real vaxtda qəbul edərkən sözləri klaviaturada canlı göstərir. Yekun mətn Dayandır düyməsindən sonra tam keyfiyyətlə hazırlanır.</string>
+    <string name="bluetooth_mic_title">Bluetooth qulaqlıq mikrofonu</string>
+    <string name="bluetooth_mic_description">Qoşulu Bluetooth qulaqlıq varsa səsi oradan yazır. Qoşulu deyilsə avtomatik telefon mikrofonundan davam edir.</string>
     <string name="transcription_settings_save">Transkripsiya ayarlarını saxla</string>
     <string name="transcription_settings_saved">Transkripsiya ayarları saxlandı</string>
+
+    <string name="section_monthly_usage">Aylıq istifadə (lokal təxmin)</string>
+    <string name="usage_stats_summary">Bu ay (%1$s): %2$.1f dəq · ~$%3$.2f (%4$d diktə)</string>
+    <string name="usage_stats_note">Paid Tier qiyməti ilə təxmin (~$0.009/dəq Live, ~$0.005/dəq Batch). Yalnız müddət bu cihazda sayılır; səs və mətn saxlanmır.</string>
+    <string name="usage_stats_reset">Sayğacı sıfırla</string>
 
     <string name="section_test_box">4. Sürətli sınaq xanası</string>
     <string name="test_box_label">Sınaq xanası</string>
@@ -121,6 +128,7 @@
     <string name="ime_switch_back_short">⌨ Geri</string>
     <string name="ime_settings">Ayarlar</string>
     <string name="error_microphone_permission_settings">Mikrofon icazəsini tətbiqin ayarlarından ver</string>
+    <string name="error_bluetooth_permission">Qulaqlıq mikrofonu üçün Bluetooth icazəsi lazımdır</string>
     <string name="error_api_key_missing">Gemini API açarını tətbiqdə yadda saxla</string>
     <string name="error_microphone_permission">Mikrofon icazəsi yoxdur</string>
     <string name="error_network">Şəbəkə bağlantısını yoxla</string>

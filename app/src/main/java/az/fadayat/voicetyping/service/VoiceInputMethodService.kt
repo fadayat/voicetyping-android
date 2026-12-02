@@ -20,6 +20,7 @@ import az.fadayat.voicetyping.di.MainDispatcher
 import az.fadayat.voicetyping.domain.ElapsedClock
 import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
+import az.fadayat.voicetyping.domain.UsageStatsRepository
 import az.fadayat.voicetyping.util.EditorSecurity
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -36,6 +37,7 @@ class VoiceInputMethodService : InputMethodService() {
     @Inject lateinit var apiKeyStore: SecureApiKeyStore
     @Inject lateinit var audioSource: AudioCaptureSource
     @Inject lateinit var settingsRepository: TranscriptionSettingsRepository
+    @Inject lateinit var usageStatsRepository: UsageStatsRepository
     @Inject @MainDispatcher lateinit var mainDispatcher: CoroutineDispatcher
     @Inject @IoDispatcher lateinit var ioDispatcher: CoroutineDispatcher
     @Inject lateinit var clock: ElapsedClock
@@ -68,6 +70,11 @@ class VoiceInputMethodService : InputMethodService() {
             sendBackspaceKey = ::performBackspaceKey,
             clearAllText = ::performClearAll,
             moveCursor = ::performMoveCursor,
+            onUsageRecorded = { route, durationMs ->
+                serviceScope.launch(ioDispatcher) {
+                    usageStatsRepository.recordTranscription(route, durationMs)
+                }
+            },
         )
     }
 

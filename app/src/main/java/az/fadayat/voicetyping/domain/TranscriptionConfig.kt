@@ -10,6 +10,7 @@ data class TranscriptionConfig(
     val autoReturnToPreviousKeyboard: Boolean = false,
     val autoStartOnOpen: Boolean = false,
     val showLivePreview: Boolean = false,
+    val preferBluetoothMic: Boolean = false,
 ) {
     fun normalized(): TranscriptionConfig = copy(
         customVocabulary = normalizeVocabulary(customVocabulary),

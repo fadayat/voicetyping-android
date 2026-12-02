@@ -38,6 +38,7 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
             autoReturnToPreviousKeyboard = true,
             autoStartOnOpen = true,
             showLivePreview = true,
+            preferBluetoothMic = true,
         )
 
         repository.save(expected)
@@ -52,6 +53,7 @@ class SharedPreferencesTranscriptionSettingsRepositoryTest {
         org.junit.Assert.assertFalse(defaults.autoReturnToPreviousKeyboard)
         org.junit.Assert.assertFalse(defaults.autoStartOnOpen)
         org.junit.Assert.assertFalse(defaults.showLivePreview)
+        org.junit.Assert.assertFalse(defaults.preferBluetoothMic)
     }
 
     private fun clearPreferences() {

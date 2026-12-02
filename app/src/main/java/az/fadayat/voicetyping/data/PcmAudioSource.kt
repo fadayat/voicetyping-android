@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -12,6 +13,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import az.fadayat.voicetyping.di.IoDispatcher
 import az.fadayat.voicetyping.util.PcmAudioValidator
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -63,6 +65,7 @@ interface AudioCaptureHandle {
 
 interface AudioCaptureSource {
     fun createSession(
+        preferBluetoothMic: Boolean = false,
         onStarted: () -> Unit = {},
         onCaptureEnded: (CaptureEndReason) -> Unit = {},
     ): AudioCaptureHandle
@@ -80,11 +83,13 @@ class PcmAudioSource @Inject constructor(
     private val captureMutex = Mutex()
 
     override fun createSession(
+        preferBluetoothMic: Boolean,
         onStarted: () -> Unit,
         onCaptureEnded: (CaptureEndReason) -> Unit,
-    ): AudioCaptureHandle = SessionHandle(onStarted, onCaptureEnded)
+    ): AudioCaptureHandle = SessionHandle(preferBluetoothMic, onStarted, onCaptureEnded)
 
     private inner class SessionHandle(
+        private val preferBluetoothMic: Boolean,
         private val onStarted: () -> Unit,
         private val onCaptureEnded: (CaptureEndReason) -> Unit,
     ) : AudioCaptureHandle {
@@ -119,6 +124,7 @@ class PcmAudioSource @Inject constructor(
 
                 val audioManager = context.getSystemService(AudioManager::class.java)
                 val focusRequest = requestAudioFocus(audioManager)
+                val btRoute = acquireBluetoothMicRoute(audioManager, preferBluetoothMic)
                 var recorder: AudioRecord? = null
                 var noiseSuppressor: NoiseSuppressor? = null
                 var agc: AutomaticGainControl? = null
@@ -128,7 +134,7 @@ class PcmAudioSource @Inject constructor(
 
                 try {
                     val bufferSize = maxOf(minimum * 2, CHUNK_BYTES * 8)
-                    val activeRecorder = createRecorder(bufferSize)
+                    val activeRecorder = createRecorder(bufferSize, btRoute)
                     recorder = activeRecorder
                     noiseSuppressor = attachNoiseSuppressor(activeRecorder.audioSessionId)
                     agc = attachAutomaticGainControl(activeRecorder.audioSessionId)
@@ -204,6 +210,7 @@ class PcmAudioSource @Inject constructor(
                             it.release()
                         }
                     }
+                    releaseBluetoothMicRoute(audioManager, btRoute)
                     abandonAudioFocus(audioManager, focusRequest)
                     if (caughtError == null && cancelledImmediately.get()) {
                         endReason = CaptureEndReason.CANCELLED
@@ -225,8 +232,95 @@ class PcmAudioSource @Inject constructor(
         }
     }
 
+    private data class BluetoothMicRoute(
+        val device: AudioDeviceInfo?,
+        val previousMode: Int,
+        val usedCommunicationDeviceApi: Boolean,
+    )
+
+    private fun hasBluetoothConnectPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    @Suppress("DEPRECATION")
+    private fun acquireBluetoothMicRoute(
+        audioManager: AudioManager?,
+        preferBluetooth: Boolean,
+    ): BluetoothMicRoute? {
+        if (!preferBluetooth || audioManager == null || !hasBluetoothConnectPermission()) {
+            return null
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val target = audioManager.availableCommunicationDevices.firstOrNull { device ->
+                    device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                } ?: return@runCatching null
+
+                val previousMode = audioManager.mode
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                if (!audioManager.setCommunicationDevice(target)) {
+                    audioManager.mode = previousMode
+                    return@runCatching null
+                }
+                BluetoothMicRoute(
+                    device = target,
+                    previousMode = previousMode,
+                    usedCommunicationDeviceApi = true,
+                )
+            } else {
+                val scoDevice = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                    ?: return@runCatching null
+                val previousMode = audioManager.mode
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                audioManager.startBluetoothSco()
+                audioManager.isBluetoothScoOn = true
+                BluetoothMicRoute(
+                    device = scoDevice,
+                    previousMode = previousMode,
+                    usedCommunicationDeviceApi = false,
+                )
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun releaseBluetoothMicRoute(
+        audioManager: AudioManager?,
+        route: BluetoothMicRoute?,
+    ) {
+        if (audioManager == null || route == null) return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && route.usedCommunicationDeviceApi) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                audioManager.isBluetoothScoOn = false
+                audioManager.stopBluetoothSco()
+            }
+        }
+        runCatching {
+            audioManager.mode = route.previousMode
+        }
+    }
+
     @SuppressLint("MissingPermission")
-    private fun createRecorder(bufferSize: Int): AudioRecord {
+    private fun createRecorder(bufferSize: Int, btRoute: BluetoothMicRoute?): AudioRecord {
+        if (btRoute != null) {
+            val commRecorder = runCatching {
+                buildRecorder(MediaRecorder.AudioSource.VOICE_COMMUNICATION, bufferSize)
+            }.getOrNull()
+            if (commRecorder != null && commRecorder.state == AudioRecord.STATE_INITIALIZED) {
+                btRoute.device?.let { runCatching { commRecorder.setPreferredDevice(it) } }
+                return commRecorder
+            }
+            runCatching { commRecorder?.release() }
+        }
+
         val voiceRecognition = runCatching {
             buildRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, bufferSize)
         }.getOrNull()

@@ -35,6 +35,7 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
             autoReturnToPreviousKeyboard = preferences.getBoolean(AUTO_RETURN_KEYBOARD, false),
             autoStartOnOpen = preferences.getBoolean(AUTO_START_ON_OPEN, false),
             showLivePreview = preferences.getBoolean(LIVE_STREAMING_PREVIEW, false),
+            preferBluetoothMic = preferences.getBoolean(PREFER_BLUETOOTH_MIC, false),
         ).normalized()
     }
 
@@ -51,6 +52,7 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
             .putBoolean(AUTO_RETURN_KEYBOARD, normalized.autoReturnToPreviousKeyboard)
             .putBoolean(AUTO_START_ON_OPEN, normalized.autoStartOnOpen)
             .putBoolean(LIVE_STREAMING_PREVIEW, normalized.showLivePreview)
+            .putBoolean(PREFER_BLUETOOTH_MIC, normalized.preferBluetoothMic)
             .apply()
     }
 
@@ -63,5 +65,6 @@ class SharedPreferencesTranscriptionSettingsRepository @Inject constructor(
         private const val AUTO_RETURN_KEYBOARD = "auto_return_keyboard"
         private const val AUTO_START_ON_OPEN = "auto_start_on_open"
         private const val LIVE_STREAMING_PREVIEW = "live_streaming_preview"
+        private const val PREFER_BLUETOOTH_MIC = "prefer_bluetooth_mic"
     }
 }
