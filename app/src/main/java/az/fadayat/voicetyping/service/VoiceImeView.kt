@@ -49,6 +49,8 @@ internal class VoiceImeView(
     onToggleMode: () -> Unit,
     onToggleAutoReturn: () -> Unit,
     onSwitchBack: () -> Unit,
+    onShowKeyboardPicker: () -> Unit,
+    onQuickSwitchBack: () -> Unit = onSwitchBack,
     onSettings: () -> Unit,
 ) : LinearLayout(context) {
     private val palette = Palette.forContext(context)
@@ -67,12 +69,21 @@ internal class VoiceImeView(
     private val settingsButton = createChipButton(onSettings).apply {
         text = "⚙"
         textSize = 16f
-        minWidth = dp(48)
+        minimumWidth = dp(44)
+        minWidth = dp(44)
+        setPadding(0, 0, 0, 0)
         contentDescription = context.getString(R.string.ime_settings)
     }
     private val switchBackButton = createChipButton(onSwitchBack).apply {
         text = context.getString(R.string.ime_switch_back_short)
-        contentDescription = context.getString(R.string.ime_switch_back)
+        minimumWidth = dp(48)
+        minWidth = dp(48)
+        setPadding(dp(8), 0, dp(8), 0)
+        contentDescription = context.getString(R.string.ime_switch_back_description)
+        setOnLongClickListener {
+            onShowKeyboardPicker()
+            true
+        }
     }
 
     private val previewView = TextView(context).apply {
@@ -110,7 +121,9 @@ internal class VoiceImeView(
         text = context.getString(R.string.ime_retry_last_audio)
         textSize = 13f
         isAllCaps = false
+        minimumHeight = dp(48)
         minHeight = dp(48)
+        minimumWidth = 0
         setTextColor(Color.WHITE)
         background = interactivePillDrawable(palette.warningSurface, dp(14f))
         setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -123,7 +136,9 @@ internal class VoiceImeView(
         contentDescription = context.getString(R.string.ime_undo_description)
         textSize = 13f
         isAllCaps = false
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = dp(56)
         minWidth = dp(56)
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(16f))
@@ -136,7 +151,9 @@ internal class VoiceImeView(
         contentDescription = context.getString(R.string.ime_cancel_description)
         textSize = 14f
         isAllCaps = false
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = dp(64)
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(16f))
         setPadding(dp(16), 0, dp(16), 0)
@@ -147,7 +164,9 @@ internal class VoiceImeView(
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = 0
         setTextColor(palette.primaryText)
         background = interactivePillDrawable(palette.primary, dp(18f))
         setOnClickListener {
@@ -188,7 +207,9 @@ internal class VoiceImeView(
         text = "⌫"
         contentDescription = context.getString(R.string.ime_backspace_description)
         textSize = 18f
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = dp(52)
         minWidth = dp(52)
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(16f))
@@ -230,14 +251,22 @@ internal class VoiceImeView(
         text = "↵"
         contentDescription = context.getString(R.string.ime_enter_description)
         textSize = 18f
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = dp(52)
         minWidth = dp(52)
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(16f))
         setOnClickListener { onEnter() }
     }
 
-    private val commaButton = createPunctuationButton(",", R.string.ime_punctuation_comma_description)
+    private val commaButton = createPunctuationButton(",", R.string.ime_punctuation_comma_description).apply {
+        setOnLongClickListener {
+            if (!isEnabled) return@setOnLongClickListener false
+            onQuickSwitchBack()
+            true
+        }
+    }
     private val periodButton = createPunctuationButton(".", R.string.ime_punctuation_period_description)
     private val questionButton = createPunctuationButton("?", R.string.ime_punctuation_question_description)
     private val exclamationButton = createPunctuationButton("!", R.string.ime_punctuation_exclamation_description)
@@ -247,7 +276,9 @@ internal class VoiceImeView(
         contentDescription = context.getString(R.string.ime_space_description)
         textSize = 13f
         isAllCaps = false
+        minimumHeight = dp(44)
         minHeight = dp(44)
+        minimumWidth = 0
         setTextColor(palette.textSecondary)
         background = interactivePillDrawable(palette.chipBg, dp(14f))
         setOnClickListener {
@@ -327,12 +358,39 @@ internal class VoiceImeView(
         text = context.getString(R.string.ime_switch_back)
         textSize = 15f
         isAllCaps = false
+        minimumHeight = dp(52)
         minHeight = dp(52)
+        minimumWidth = 0
         setTextColor(palette.primaryText)
         background = interactivePillDrawable(palette.primary, dp(16f))
         setOnClickListener { onSwitchBack() }
         visibility = View.GONE
     }
+
+    private val leftChipGroup = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        addView(languageChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
+        addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
+        addView(autoReturnChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+    }
+
+    private val topBarContainer = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(leftChipGroup, LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+        addView(settingsButton, LayoutParams(dp(44), dp(48)).apply { marginEnd = dp(4) })
+        addView(switchBackButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+    }
+
+    internal val topBarView: LinearLayout get() = topBarContainer
+    internal val leftChipGroupView: LinearLayout get() = leftChipGroup
+    internal val languageChipView: Button get() = languageChip
+    internal val modeChipView: Button get() = modeChip
+    internal val autoReturnChipView: Button get() = autoReturnChip
+    internal val settingsButtonView: Button get() = settingsButton
+    internal val switchBackButtonView: Button get() = switchBackButton
+    internal val commaButtonView: Button get() = commaButton
 
     init {
         orientation = VERTICAL
@@ -354,17 +412,7 @@ internal class VoiceImeView(
             insets
         }
 
-        val topBar = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(languageChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
-            addView(modeChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
-            addView(autoReturnChip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
-            addView(View(context), LayoutParams(0, 1, 1f))
-            addView(settingsButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(4) })
-            addView(switchBackButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
-        }
-        addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(topBarContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         addView(
             previewView,
@@ -725,8 +773,10 @@ internal class VoiceImeView(
         contentDescription = context.getString(descriptionRes)
         textSize = 16f
         isAllCaps = false
+        minimumHeight = dp(44)
         minHeight = dp(44)
-        minWidth = dp(42)
+        minimumWidth = 0
+        minWidth = 0
         setPadding(0, 0, 0, 0)
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(14f))
@@ -742,8 +792,11 @@ internal class VoiceImeView(
         isAllCaps = false
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER
+        minimumHeight = dp(48)
         minHeight = dp(48)
-        minWidth = dp(44)
+        minimumWidth = 0
+        minWidth = 0
         setTextColor(palette.textPrimary)
         background = interactivePillDrawable(palette.chipBg, dp(12f))
         setPadding(dp(8), 0, dp(8), 0)

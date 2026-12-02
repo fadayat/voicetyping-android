@@ -99,7 +99,7 @@
     <string name="ime_enter_description">Göndər və ya yeni sətir</string>
     <string name="ime_space_label">‹  Boşluq  ›</string>
     <string name="ime_space_description">Boşluq. Kursoru hərəkət etdirmək üçün sola və ya sağa sürüşdür</string>
-    <string name="ime_punctuation_comma_description">Vergül əlavə et</string>
+    <string name="ime_punctuation_comma_description">Vergül əlavə et. Əvvəlki klaviaturaya keçmək üçün basılı saxla</string>
     <string name="ime_punctuation_period_description">Nöqtə əlavə et</string>
     <string name="ime_punctuation_question_description">Sual işarəsi əlavə et</string>
     <string name="ime_punctuation_exclamation_description">Nida işarəsi əlavə et</string>
@@ -126,6 +126,7 @@
     <string name="ime_start_description">Səs yazısını başlat</string>
     <string name="ime_switch_back">Əvvəlki klaviatura</string>
     <string name="ime_switch_back_short">⌨ Geri</string>
+    <string name="ime_switch_back_description">Əvvəlki klaviatura. Klaviatura seçicisi üçün basılı saxla</string>
     <string name="ime_settings">Ayarlar</string>
     <string name="error_microphone_permission_settings">Mikrofon icazəsini tətbiqin ayarlarından ver</string>
     <string name="error_bluetooth_permission">Qulaqlıq mikrofonu üçün Bluetooth icazəsi lazımdır</string>

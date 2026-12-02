@@ -97,7 +97,18 @@ class VoiceInputMethodService : InputMethodService() {
             onCycleLanguage = controller::onCycleLanguage,
             onToggleMode = controller::onToggleMode,
             onToggleAutoReturn = controller::onToggleAutoReturn,
-            onSwitchBack = ::switchBack,
+            onSwitchBack = {
+                performHaptic(ImeHaptic.KEY_TAP)
+                switchBack()
+            },
+            onShowKeyboardPicker = {
+                performHaptic(ImeHaptic.LONG_PRESS_ACTION)
+                showKeyboardPicker()
+            },
+            onQuickSwitchBack = {
+                performHaptic(ImeHaptic.LONG_PRESS_ACTION)
+                switchBack()
+            },
             onSettings = ::openSettings,
         )
         imeView = view
@@ -221,15 +232,25 @@ class VoiceInputMethodService : InputMethodService() {
 
     @Suppress("DEPRECATION")
     private fun switchBack() {
-        val switched = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            switchToPreviousInputMethod()
+        val imm = getSystemService(InputMethodManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performImeSwitchFallback(
+                switchToPrevious = ::switchToPreviousInputMethod,
+                switchToNext = { switchToNextInputMethod(false) },
+                showPicker = { imm?.showInputMethodPicker() },
+            )
         } else {
             val token = window.window?.attributes?.token
-            getSystemService(InputMethodManager::class.java).switchToLastInputMethod(token)
+            performImeSwitchFallback(
+                switchToPrevious = { token != null && imm?.switchToLastInputMethod(token) == true },
+                switchToNext = { token != null && imm?.switchToNextInputMethod(token, false) == true },
+                showPicker = { imm?.showInputMethodPicker() },
+            )
         }
-        if (!switched) {
-            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-        }
+    }
+
+    private fun showKeyboardPicker() {
+        getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
     }
 
     private fun openSettings() {
@@ -241,4 +262,15 @@ class VoiceInputMethodService : InputMethodService() {
     companion object {
         private const val LATENCY_TAG = "VoiceTypingLatency"
     }
+}
+
+internal fun performImeSwitchFallback(
+    switchToPrevious: () -> Boolean,
+    switchToNext: () -> Boolean,
+    showPicker: () -> Unit,
+): Boolean {
+    if (switchToPrevious()) return true
+    if (switchToNext()) return true
+    showPicker()
+    return false
 }
