@@ -50,11 +50,15 @@ internal class VoiceImeController(
     private val onLatency: (LatencySnapshot) -> Unit = {},
     private val processingTimeoutMs: Long = DEFAULT_PROCESSING_TIMEOUT_MS,
     private val switchBackDelayMs: Long = DEFAULT_SWITCH_BACK_DELAY_MS,
+    private val sendBackspaceKey: () -> Boolean = { deleteBackward(1) },
+    private val clearAllText: () -> Boolean = { false },
+    private val moveCursor: (Int) -> Boolean = { false },
 ) {
     private val mutableUiState = MutableStateFlow(VoiceImeUiState())
     val uiState: StateFlow<VoiceImeUiState> = mutableUiState.asStateFlow()
 
     private var currentConfig = TranscriptionConfig()
+    private var currentActionType = ImeActionType.NEWLINE
     private var passwordField = false
     private var editorGeneration = 0L
     private var sessionGeneration = 0L
@@ -64,6 +68,7 @@ internal class VoiceImeController(
     private var reloadSettingsJob: Job? = null
     private var watchdogJob: Job? = null
     private var timerJob: Job? = null
+    private var backspaceRepeatJob: Job? = null
     private var activeAudioHandle: AudioCaptureHandle? = null
 
     @Volatile
@@ -75,12 +80,21 @@ internal class VoiceImeController(
     private var recordTappedAtMs = 0L
     private var micStartedAtMs = 0L
     private var stopRequestedAtMs = 0L
+    private var primaryPressStartedAtMs = 0L
+    private var primaryPressStartedRecording = false
+    private var pendingStopAfterMicStart = false
 
-    fun onStartInput(isPassword: Boolean) {
+    fun onStartInput(
+        isPassword: Boolean,
+        actionType: ImeActionType = ImeActionType.NEWLINE,
+    ) {
         editorGeneration++
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         cancelActiveSession(resetToIdle = false)
         cancelPreconnect()
         passwordField = isPassword
+        currentActionType = actionType
         lastFailedPcm = null
         lastCommittedLength = 0
         didCommitInCurrentEditor = false
@@ -88,10 +102,17 @@ internal class VoiceImeController(
         reloadSettings(shouldPreconnect = false, shouldAutoStart = false)
     }
 
-    fun onStartInputView(isPassword: Boolean, restarting: Boolean = false) {
+    fun onStartInputView(
+        isPassword: Boolean,
+        restarting: Boolean = false,
+        actionType: ImeActionType = currentActionType,
+    ) {
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         cancelActiveSession(resetToIdle = false)
         cancelPreconnect()
         passwordField = isPassword
+        currentActionType = actionType
         resetUiForCurrentField()
         reloadSettings(
             shouldPreconnect = !isPassword,
@@ -101,6 +122,8 @@ internal class VoiceImeController(
 
     fun onFinishInputView() {
         editorGeneration++
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         reloadSettingsJob?.cancel()
         reloadSettingsJob = null
         cancelActiveSession(resetToIdle = true)
@@ -114,6 +137,8 @@ internal class VoiceImeController(
 
     fun onDestroy() {
         editorGeneration++
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         reloadSettingsJob?.cancel()
         reloadSettingsJob = null
         cancelActiveSession(resetToIdle = false)
@@ -136,6 +161,45 @@ internal class VoiceImeController(
         }
     }
 
+    fun onPrimaryPressStart() {
+        primaryPressStartedRecording = false
+        pendingStopAfterMicStart = false
+        when (mutableUiState.value.phase) {
+            VoiceImePhase.IDLE,
+            VoiceImePhase.SUCCESS,
+            VoiceImePhase.ERROR,
+            -> {
+                primaryPressStartedAtMs = clock.elapsedRealtimeMs()
+                startRecording()
+                if (mutableUiState.value.phase == VoiceImePhase.STARTING_MIC) {
+                    primaryPressStartedRecording = true
+                }
+            }
+            VoiceImePhase.RECORDING -> stopRecording()
+            VoiceImePhase.STARTING_MIC,
+            VoiceImePhase.PROCESSING,
+            VoiceImePhase.PASSWORD_BLOCKED,
+            -> Unit
+        }
+    }
+
+    fun onPrimaryPressEnd() {
+        if (!primaryPressStartedRecording) return
+        val heldMs = (clock.elapsedRealtimeMs() - primaryPressStartedAtMs).coerceAtLeast(0L)
+        primaryPressStartedRecording = false
+        if (heldMs < HOLD_TO_SPEAK_THRESHOLD_MS) return
+        when (mutableUiState.value.phase) {
+            VoiceImePhase.RECORDING -> stopRecording()
+            VoiceImePhase.STARTING_MIC -> pendingStopAfterMicStart = true
+            else -> Unit
+        }
+    }
+
+    fun onPrimaryPressCancel() {
+        primaryPressStartedRecording = false
+        pendingStopAfterMicStart = false
+    }
+
     fun onCancelAction() {
         val phase = mutableUiState.value.phase
         if (phase !in BUSY_PHASES) return
@@ -147,6 +211,8 @@ internal class VoiceImeController(
         val pcm = lastFailedPcm ?: return
         if (passwordField || mutableUiState.value.phase != VoiceImePhase.ERROR) return
 
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         cancelActiveSession(resetToIdle = false)
         val generation = editorGeneration
         val session = sessionGeneration
@@ -205,9 +271,89 @@ internal class VoiceImeController(
     }
 
     fun onBackspace() {
-        if (mutableUiState.value.phase in BUSY_PHASES) return
+        if (passwordField || mutableUiState.value.phase in BUSY_PHASES) return
+        performSingleBackspace(withHaptic = true)
+    }
+
+    fun onBackspacePressStart() {
+        if (passwordField || mutableUiState.value.phase in BUSY_PHASES) return
+        backspaceRepeatJob?.cancel()
+        performSingleBackspace(withHaptic = true)
+        val generation = editorGeneration
+        backspaceRepeatJob = scope.launch {
+            delay(BACKSPACE_REPEAT_INITIAL_DELAY_MS)
+            var elapsedMs = BACKSPACE_REPEAT_INITIAL_DELAY_MS
+            var tick = 0
+            while (generation == editorGeneration &&
+                !passwordField &&
+                mutableUiState.value.phase !in BUSY_PHASES &&
+                elapsedMs < BACKSPACE_CLEAR_ALL_DELAY_MS
+            ) {
+                val stepMs = if (elapsedMs < BACKSPACE_FAST_THRESHOLD_MS) {
+                    BACKSPACE_REPEAT_SLOW_MS
+                } else {
+                    BACKSPACE_REPEAT_FAST_MS
+                }
+                performSingleBackspace(withHaptic = tick % 3 == 0)
+                tick++
+                delay(stepMs)
+                elapsedMs += stepMs
+            }
+            if (generation != editorGeneration ||
+                passwordField ||
+                mutableUiState.value.phase in BUSY_PHASES
+            ) {
+                return@launch
+            }
+            hapticFeedback(ImeHaptic.LONG_PRESS_ACTION)
+            val cleared = clearAllText()
+            didCommitInCurrentEditor = false
+            lastCommittedLength = 0
+            mutableUiState.update { it.copy(canUndoLastCommit = false) }
+            if (!cleared) {
+                var chunks = 0
+                while (chunks < BACKSPACE_FALLBACK_MAX_CHUNKS &&
+                    generation == editorGeneration &&
+                    !passwordField &&
+                    mutableUiState.value.phase !in BUSY_PHASES
+                ) {
+                    deleteBackward(BACKSPACE_FALLBACK_CHUNK_SIZE)
+                    chunks++
+                    delay(BACKSPACE_FALLBACK_INTERVAL_MS)
+                }
+            }
+        }
+    }
+
+    fun onBackspacePressEnd() {
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
+    }
+
+    fun onQuickText(text: String) {
+        if (passwordField || mutableUiState.value.phase in BUSY_PHASES || text.isEmpty()) return
         hapticFeedback(ImeHaptic.KEY_TAP)
-        deleteBackward(1)
+        if (commitText(text)) {
+            lastCommittedLength = 0
+            didCommitInCurrentEditor = text != " "
+            mutableUiState.update { it.copy(canUndoLastCommit = false) }
+        }
+    }
+
+    fun onMoveCursor(direction: Int) {
+        if (passwordField || mutableUiState.value.phase in BUSY_PHASES || direction == 0) return
+        hapticFeedback(ImeHaptic.CURSOR_TICK)
+        moveCursor(direction)
+        lastCommittedLength = 0
+        didCommitInCurrentEditor = false
+        mutableUiState.update { it.copy(canUndoLastCommit = false) }
+    }
+
+    private fun performSingleBackspace(withHaptic: Boolean) {
+        if (withHaptic) {
+            hapticFeedback(ImeHaptic.KEY_TAP)
+        }
+        sendBackspaceKey()
         lastCommittedLength = 0
         mutableUiState.update { it.copy(canUndoLastCommit = false) }
     }
@@ -292,6 +438,8 @@ internal class VoiceImeController(
             return
         }
 
+        backspaceRepeatJob?.cancel()
+        backspaceRepeatJob = null
         cancelActiveSession(resetToIdle = false)
         val generation = editorGeneration
         val session = sessionGeneration
@@ -335,6 +483,10 @@ internal class VoiceImeController(
                                 micStartedAtMs = clock.elapsedRealtimeMs()
                                 startTimer(generation, session)
                                 mutableUiState.update { it.copy(phase = VoiceImePhase.RECORDING) }
+                                if (pendingStopAfterMicStart) {
+                                    pendingStopAfterMicStart = false
+                                    stopRecording()
+                                }
                             }
                         }
                     },
@@ -674,6 +826,8 @@ internal class VoiceImeController(
 
     private fun cancelActiveSession(resetToIdle: Boolean) {
         sessionGeneration++
+        primaryPressStartedRecording = false
+        pendingStopAfterMicStart = false
         currentSessionSealedPcm = null
         timerJob?.cancel()
         timerJob = null
@@ -692,6 +846,7 @@ internal class VoiceImeController(
         mutableUiState.update {
             it.copy(
                 phase = if (passwordField) VoiceImePhase.PASSWORD_BLOCKED else VoiceImePhase.IDLE,
+                actionType = currentActionType,
                 isLiveConnected = null,
                 elapsedSeconds = 0,
                 audioLevel = 0f,
@@ -739,6 +894,15 @@ internal class VoiceImeController(
         private const val DEFAULT_SWITCH_BACK_DELAY_MS = 220L
         private const val TIMER_TICK_MS = 250L
         private const val LEVEL_THROTTLE_MS = 50L
+        private const val HOLD_TO_SPEAK_THRESHOLD_MS = 400L
+        private const val BACKSPACE_REPEAT_INITIAL_DELAY_MS = 350L
+        private const val BACKSPACE_FAST_THRESHOLD_MS = 950L
+        private const val BACKSPACE_REPEAT_SLOW_MS = 75L
+        private const val BACKSPACE_REPEAT_FAST_MS = 40L
+        private const val BACKSPACE_CLEAR_ALL_DELAY_MS = 1_600L
+        private const val BACKSPACE_FALLBACK_CHUNK_SIZE = 8
+        private const val BACKSPACE_FALLBACK_INTERVAL_MS = 45L
+        private const val BACKSPACE_FALLBACK_MAX_CHUNKS = 50
         private val BUSY_PHASES = setOf(
             VoiceImePhase.STARTING_MIC,
             VoiceImePhase.RECORDING,

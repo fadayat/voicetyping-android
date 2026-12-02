@@ -3,8 +3,8 @@
 > **Purpose:** Living architectural handoff, root-cause diagnosis, priority roadmap, and recovery log. If a session hits token/quota limits or another agent continues this work, start here and verify against [HARNESS.md](HARNESS.md).
 
 - **Active branch:** `rewrite/v3-core` (branched from `multilingual-v2.1` @ `8760999`)
-- **Target version:** `3.0.4` (`versionCode = 13`)
-- **Last updated:** 2026-12-01 (Asia/Baku)
+- **Target version:** `3.0.5` (`versionCode = 14`)
+- **Last updated:** 2026-12-02 (Asia/Baku)
 
 ---
 
@@ -96,10 +96,16 @@ VoiceInputMethodService (Thin Android InputMethodService host)
 
 ## 5. Verification Summary & Remaining Real-Phone QA
 
-- **Artifact:** `dist/VoiceTyping-Android-v3.0.4.apk` (`versionCode = 13`, `versionName = "3.0.4-debug"`)
-- **SHA-256:** `d55f375b7efdcaaa709fa331fbedb34b6090ee08354e44f5adb010fb0ac652f7`
+- **Artifact:** `dist/VoiceTyping-Android-v3.0.5.apk` (`versionCode = 14`, `versionName = "3.0.5-debug"`)
+- **SHA-256:** `bc4c0c1181d6c0ebf34b3508f26b510005f45abcd4a1424c822e75417d6795d3`
 - **APK Security Audit:** `aapt2 dump permissions` confirms only `INTERNET`, `RECORD_AUDIO`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `aapt2 dump badging` confirms `provides-component:'ime'`; zero embedded `AIza...` keys.
-- **Automated Checks:** `61/61` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 900`) with zero `AndroidRuntime` fatal errors.
+- **Automated Checks:** `68/68` JVM unit tests passed; `6/6` Android 14 emulator tests passed (`SharedPreferencesTranscriptionSettingsRepositoryTest` + `VoiceTypingScreenTest`); `lintDebug` and `assembleDebug` succeeded cleanly; `MainActivity` cold launch clean (`TotalTime: 845`) with zero `AndroidRuntime` fatal errors.
+- **v3.0.5 Gboard-Comfort Keyboard UX:**
+  - Removed distracting live-preview placeholder messages (`"words will appear here..."`) and kept silent 2-line height reserve until real interim text arrives, avoiding visual noise and layout jump.
+  - Added Gboard-style 3-stage `⌫` backspace (`KEYCODE_DEL` tap, accelerating repeat from `350ms`, then `LONG_PRESS_ACTION` haptic + `selectAll`/`KEYCODE_DEL` clear-all at `>= 1600ms` with chunk `deleteBackward(8)` fallback) without reading editor contents.
+  - Added bottom quick-edit row (`,` `.` `[ ‹ Space › ]` `?` `!`) with horizontal spacebar swipe cursor trackpad (`KEYCODE_DPAD_LEFT`/`RIGHT` + `CURSOR_TICK` haptic).
+  - Added dual-mode Hold-to-Speak (`>= 400ms` release stops automatically, including `pendingStopAfterMicStart` during `STARTING_MIC`) alongside Tap-to-Speak.
+  - Added dynamic smart `enterButton` icon/accent matching `EditorInfo.imeOptions` (`➤`/`⌕`/`✓`/`→`/`⇥`/`↵`).
 - **v3.0.4 "Qızıl Orta" Keyboard UX (Stay/Auto-Return Chip & Opt-In Auto-Listen):**
   - Changed fresh-install default `autoReturnToPreviousKeyboard = false` (Stay open by default) while preserving existing saved preferences.
   - Added a live 1-tap `● Stay` / `↩ Auto` (`● Qal` / `↩ Avto`) chip on the `VoiceImeView` top bar (tappable even mid-recording/processing, persists without breaking recording or Live preconnect, and cancels pending post-commit switch-back if toggled off). Compacted top bar (`⚙` settings icon, short mode labels, tighter chip padding) for 360dp screens.
@@ -132,3 +138,4 @@ If resuming later:
 - **2026-11-28 (v3.0.2 real-time Live concurrency fix):** Fixed `CoroutineStart.UNDISPATCHED` + `flowOn(Dispatchers.IO)` thread-hijack deadlock blocking Live WebSocket connect/streaming until Stop, switched `liveQueueOverflowed` to `AtomicBoolean`, localized `VoiceImeController.lastLevelDispatchMs`, unified Manual VAD (`disabled = true`) with cumulative interim deduplication, enforced a single 4s connect deadline, preserved WS close codes/reasons, and added sanitized `VoiceTypingLive` debug logging. Verified `48/48` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.2.apk` (`versionCode = 11`).
 - **2026-11-28 (v3.0.3 2-line live preview tail fix):** Added `LivePreviewTailFitter` + `StaticLayout.Builder` exact line-start measurement inside `VoiceImeView` (`minLines = 2`, `maxLines = 2`, `ellipsize = null`, layout cache + width-change listener) so long dictations keep the newest 2 lines visible behind `"… "`. Verified `55/55` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, and `dist/VoiceTyping-Android-v3.0.3.apk` (`versionCode = 12`).
 - **2026-12-01 (v3.0.4 "Qızıl Orta" UX upgrade):** Set fresh-install default `autoReturnToPreviousKeyboard = false` (Stay open), added live `● Stay` / `↩ Auto` (`● Qal` / `↩ Avto`) chip on the compact 360dp-safe IME top bar, and added opt-in `autoStartOnOpen` setting to start listening automatically on fresh keyboard open with strict safety guards. Verified `61/61` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, APK security audit, and `dist/VoiceTyping-Android-v3.0.4.apk` (`versionCode = 13`).
+- **2026-12-02 (v3.0.5 Gboard-comfort UX upgrade):** Removed live-preview placeholder text, added 3-stage `⌫` backspace (tap, accelerating repeat, `>= 1.6s` selectAll+DEL clear-all with chunk fallback), added bottom quick punctuation + spacebar cursor trackpad row, added Hold-to-Speak (`>= 400ms`) alongside Tap-to-Speak, and added dynamic `EditorInfo` smart action key (`➤`/`⌕`/`✓`/`→`/`⇥`/`↵`). Verified `68/68` JVM unit tests, `lintDebug`, `assembleDebug`, `6/6` Android 14 emulator tests, APK security audit, and `dist/VoiceTyping-Android-v3.0.5.apk` (`versionCode = 14`).

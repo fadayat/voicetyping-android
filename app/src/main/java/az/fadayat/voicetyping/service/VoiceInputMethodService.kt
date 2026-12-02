@@ -7,6 +7,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -64,6 +65,9 @@ class VoiceInputMethodService : InputMethodService() {
             ioDispatcher = ioDispatcher,
             clock = clock,
             onLatency = ::logLatency,
+            sendBackspaceKey = ::performBackspaceKey,
+            clearAllText = ::performClearAll,
+            moveCursor = ::performMoveCursor,
         )
     }
 
@@ -71,11 +75,18 @@ class VoiceInputMethodService : InputMethodService() {
         val view = VoiceImeView(
             context = this,
             onPrimaryAction = controller::onPrimaryAction,
+            onPrimaryPressStart = controller::onPrimaryPressStart,
+            onPrimaryPressEnd = controller::onPrimaryPressEnd,
+            onPrimaryPressCancel = controller::onPrimaryPressCancel,
             onCancelAction = controller::onCancelAction,
             onRetryLastRecording = controller::onRetryLastRecording,
             onUndoLastCommit = controller::onUndoLastCommit,
             onBackspace = controller::onBackspace,
+            onBackspacePressStart = controller::onBackspacePressStart,
+            onBackspacePressEnd = controller::onBackspacePressEnd,
             onEnter = controller::onEnter,
+            onQuickText = controller::onQuickText,
+            onMoveCursor = controller::onMoveCursor,
             onCycleLanguage = controller::onCycleLanguage,
             onToggleMode = controller::onToggleMode,
             onToggleAutoReturn = controller::onToggleAutoReturn,
@@ -93,13 +104,15 @@ class VoiceInputMethodService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         val isPassword = attribute?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
-        controller.onStartInput(isPassword)
+        val actionType = resolveImeActionType(attribute?.imeOptions ?: 0)
+        controller.onStartInput(isPassword, actionType)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val isPassword = info?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
-        controller.onStartInputView(isPassword, restarting)
+        val actionType = resolveImeActionType(info?.imeOptions ?: 0)
+        controller.onStartInputView(isPassword, restarting, actionType)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -116,6 +129,28 @@ class VoiceInputMethodService : InputMethodService() {
         controller.onDestroy()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun performBackspaceKey(): Boolean {
+        if (currentInputConnection == null) return false
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        return true
+    }
+
+    private fun performClearAll(): Boolean {
+        val connection = currentInputConnection ?: return false
+        if (connection.performContextMenuAction(android.R.id.selectAll)) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            return true
+        }
+        return false
+    }
+
+    private fun performMoveCursor(direction: Int): Boolean {
+        if (currentInputConnection == null || direction == 0) return false
+        val keyCode = if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        sendDownUpKeyEvents(keyCode)
+        return true
     }
 
     private fun performEnterOrAction() {
@@ -145,6 +180,12 @@ class VoiceInputMethodService : InputMethodService() {
             ImeHaptic.STOP_RECORDING,
             ImeHaptic.KEY_TAP,
             -> HapticFeedbackConstants.KEYBOARD_TAP
+            ImeHaptic.LONG_PRESS_ACTION -> HapticFeedbackConstants.LONG_PRESS
+            ImeHaptic.CURSOR_TICK -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                HapticFeedbackConstants.TEXT_HANDLE_MOVE
+            } else {
+                HapticFeedbackConstants.CLOCK_TICK
+            }
             ImeHaptic.SUCCESS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 HapticFeedbackConstants.CONFIRM
             } else {

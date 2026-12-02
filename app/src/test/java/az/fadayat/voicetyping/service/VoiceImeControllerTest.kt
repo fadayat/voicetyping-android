@@ -1,5 +1,6 @@
 package az.fadayat.voicetyping.service
 
+import android.view.inputmethod.EditorInfo
 import az.fadayat.voicetyping.data.AudioCaptureHandle
 import az.fadayat.voicetyping.data.AudioCaptureSource
 import az.fadayat.voicetyping.data.AudioChunk
@@ -453,6 +454,224 @@ class VoiceImeControllerTest {
         runCurrent()
     }
 
+    @Test
+    fun backspaceHoldRepeatsAndClearsAllAfterLongHold() = runTest {
+        val harness = createHarness(this)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        harness.controller.onBackspacePressStart()
+        runCurrent()
+        assertEquals(1, harness.backspaceKeyCount)
+
+        advanceTimeBy(400L)
+        assertTrue(harness.backspaceKeyCount >= 2)
+
+        advanceTimeBy(1_400L)
+        assertEquals(1, harness.clearAllCalls)
+        assertTrue(ImeHaptic.LONG_PRESS_ACTION in harness.haptics)
+
+        harness.controller.onBackspacePressEnd()
+        runCurrent()
+        advanceTimeBy(500L)
+        assertEquals(1, harness.clearAllCalls)
+    }
+
+    @Test
+    fun backspaceHoldFallbackDeletesInChunksWhenClearAllUnsupported() = runTest {
+        val harness = createHarness(this, clearAllResult = false)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        harness.controller.onBackspacePressStart()
+        advanceTimeBy(1_700L)
+        assertEquals(1, harness.clearAllCalls)
+        assertTrue(harness.deletedCounts.any { it == 8 })
+
+        harness.controller.onBackspacePressEnd()
+        runCurrent()
+        val countAfterRelease = harness.deletedCounts.size
+        advanceTimeBy(300L)
+        assertEquals(countAfterRelease, harness.deletedCounts.size)
+    }
+
+    @Test
+    fun backspaceShortReleaseDoesNotRepeatOrClearAll() = runTest {
+        val harness = createHarness(this)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        harness.controller.onBackspacePressStart()
+        advanceTimeBy(150L)
+        harness.controller.onBackspacePressEnd()
+        runCurrent()
+        advanceTimeBy(2_000L)
+
+        assertEquals(1, harness.backspaceKeyCount)
+        assertEquals(0, harness.clearAllCalls)
+        assertTrue(harness.deletedCounts.isEmpty())
+    }
+
+    @Test
+    fun primaryPressShortTapStaysRecordingAndHoldReleaseStopsRecording() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = false)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        // Short tap (< 400ms) keeps recording active until tapped again
+        harness.controller.onPrimaryPressStart()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.clock.addAndGet(150L)
+        harness.controller.onPrimaryPressEnd()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.controller.onPrimaryPressStart() // Second tap stops
+        runCurrent()
+        assertEquals(VoiceImePhase.PROCESSING, harness.controller.uiState.value.phase)
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Tap", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertEquals(listOf("Tap"), harness.committedTexts)
+
+        // Hold (>= 400ms) stops on release
+        harness.repository.resetDeferred()
+        harness.controller.onPrimaryPressStart()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        assertEquals(VoiceImePhase.RECORDING, harness.controller.uiState.value.phase)
+
+        harness.clock.addAndGet(450L)
+        harness.controller.onPrimaryPressEnd()
+        runCurrent()
+        assertEquals(VoiceImePhase.PROCESSING, harness.controller.uiState.value.phase)
+
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Hold", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertEquals(listOf("Tap", " Hold"), harness.committedTexts)
+    }
+
+    @Test
+    fun primaryPressHoldReleasedDuringStartingMicStopsOnceMicStarts() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = false)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        harness.controller.onPrimaryPressStart()
+        runCurrent()
+        assertEquals(VoiceImePhase.STARTING_MIC, harness.controller.uiState.value.phase)
+
+        harness.clock.addAndGet(500L)
+        harness.controller.onPrimaryPressEnd()
+        runCurrent()
+        assertEquals(VoiceImePhase.STARTING_MIC, harness.controller.uiState.value.phase)
+
+        harness.audioSource.emitStarted()
+        runCurrent()
+        assertEquals(VoiceImePhase.PROCESSING, harness.controller.uiState.value.phase)
+
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Quick", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertEquals(listOf("Quick"), harness.committedTexts)
+    }
+
+    @Test
+    fun quickPunctuationSpaceAndCursorMoveManageSpacingAndUndoCleanly() = runTest {
+        val harness = createHarness(this)
+        harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = false)
+        harness.controller.onStartInput(isPassword = false)
+        runCurrent()
+
+        // First dictation
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("Salam", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertTrue(harness.controller.uiState.value.canUndoLastCommit)
+
+        // Comma clears undo and keeps trailing-space rule for next dictation
+        harness.controller.onQuickText(",")
+        assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+        assertEquals(",", harness.committedTexts.last())
+
+        harness.repository.resetDeferred()
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("dünya", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertEquals(" dünya", harness.committedTexts.last())
+
+        // Space does not cause a double leading space on next dictation
+        harness.controller.onQuickText(" ")
+        assertEquals(" ", harness.committedTexts.last())
+
+        harness.repository.resetDeferred()
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(
+            TranscriptionResult.Success("necəsən", TranscriptionResult.Route.LIVE),
+        )
+        runCurrent()
+        assertEquals("necəsən", harness.committedTexts.last())
+
+        // Cursor movement fires haptic & clears undo
+        harness.controller.onMoveCursor(-1)
+        harness.controller.onMoveCursor(1)
+        assertEquals(listOf(-1, 1), harness.cursorMoves)
+        assertTrue(ImeHaptic.CURSOR_TICK in harness.haptics)
+        assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+    }
+
+    @Test
+    fun resolveImeActionTypeMapsEditorOptionsAndRespectsNoEnterFlag() = runTest {
+        assertEquals(ImeActionType.SEND, resolveImeActionType(EditorInfo.IME_ACTION_SEND))
+        assertEquals(ImeActionType.SEARCH, resolveImeActionType(EditorInfo.IME_ACTION_SEARCH))
+        assertEquals(ImeActionType.DONE, resolveImeActionType(EditorInfo.IME_ACTION_DONE))
+        assertEquals(ImeActionType.NEXT, resolveImeActionType(EditorInfo.IME_ACTION_NEXT))
+        assertEquals(ImeActionType.GO, resolveImeActionType(EditorInfo.IME_ACTION_GO))
+        assertEquals(
+            ImeActionType.NEWLINE,
+            resolveImeActionType(EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION),
+        )
+        assertEquals(ImeActionType.NEWLINE, resolveImeActionType(0))
+
+        val harness = createHarness(this)
+        harness.controller.onStartInput(isPassword = false, actionType = ImeActionType.SEND)
+        runCurrent()
+        assertEquals(ImeActionType.SEND, harness.controller.uiState.value.actionType)
+    }
+
     private fun voicedChunk(): ByteArray = ByteArray(1_600) { 10 }
 
     private fun createHarness(
@@ -460,6 +679,7 @@ class VoiceImeControllerTest {
         processingTimeoutMs: Long = 45_000L,
         hasMicPermission: () -> Boolean = { true },
         apiKeyProvider: suspend () -> String? = { "test-api-key-valid" },
+        clearAllResult: Boolean = true,
     ): Harness {
         val dispatcher = StandardTestDispatcher(testScope.testScheduler)
         val repository = FakeRepository()
@@ -468,6 +688,10 @@ class VoiceImeControllerTest {
         val clock = AtomicLong(1_000L)
         val committed = mutableListOf<String>()
         val deleted = mutableListOf<Int>()
+        val cursorMoves = mutableListOf<Int>()
+        val haptics = mutableListOf<ImeHaptic>()
+        var backspaceKeyCount = 0
+        var clearAllCalls = 0
         var switchedBack = false
         var enterCount = 0
 
@@ -487,12 +711,24 @@ class VoiceImeControllerTest {
             },
             sendEnterAction = { enterCount++ },
             switchToPreviousIme = { switchedBack = true },
-            hapticFeedback = {},
+            hapticFeedback = { haptics += it },
             scope = testScope,
             ioDispatcher = dispatcher,
             clock = ElapsedClock { clock.get() },
             processingTimeoutMs = processingTimeoutMs,
             switchBackDelayMs = 200L,
+            sendBackspaceKey = {
+                backspaceKeyCount++
+                true
+            },
+            clearAllText = {
+                clearAllCalls++
+                clearAllResult
+            },
+            moveCursor = { direction ->
+                cursorMoves += direction
+                true
+            },
         )
 
         return Harness(
@@ -500,8 +736,13 @@ class VoiceImeControllerTest {
             repository = repository,
             audioSource = audioSource,
             settings = settings,
+            clock = clock,
             committedTexts = committed,
             deletedCounts = deleted,
+            cursorMoves = cursorMoves,
+            haptics = haptics,
+            getBackspaceKeyCount = { backspaceKeyCount },
+            getClearAllCalls = { clearAllCalls },
             isSwitchedBack = { switchedBack },
         )
     }
@@ -511,10 +752,17 @@ class VoiceImeControllerTest {
         val repository: FakeRepository,
         val audioSource: FakeAudioSource,
         val settings: FakeSettingsRepository,
+        val clock: AtomicLong,
         val committedTexts: MutableList<String>,
         val deletedCounts: MutableList<Int>,
+        val cursorMoves: MutableList<Int>,
+        val haptics: MutableList<ImeHaptic>,
+        private val getBackspaceKeyCount: () -> Int,
+        private val getClearAllCalls: () -> Int,
         private val isSwitchedBack: () -> Boolean,
     ) {
+        val backspaceKeyCount: Int get() = getBackspaceKeyCount()
+        val clearAllCalls: Int get() = getClearAllCalls()
         val switchedBack: Boolean get() = isSwitchedBack()
     }
 

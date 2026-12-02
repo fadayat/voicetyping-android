@@ -11,6 +11,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -22,16 +23,24 @@ import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
 import az.fadayat.voicetyping.domain.TranscriptionResult
 import java.util.Locale
+import kotlin.math.abs
 
 @SuppressLint("ViewConstructor")
 internal class VoiceImeView(
     context: Context,
     onPrimaryAction: () -> Unit,
+    private val onPrimaryPressStart: () -> Unit,
+    private val onPrimaryPressEnd: () -> Unit,
+    private val onPrimaryPressCancel: () -> Unit,
     onCancelAction: () -> Unit,
     onRetryLastRecording: () -> Unit,
     onUndoLastCommit: () -> Unit,
     onBackspace: () -> Unit,
+    private val onBackspacePressStart: () -> Unit,
+    private val onBackspacePressEnd: () -> Unit,
     onEnter: () -> Unit,
+    private val onQuickText: (String) -> Unit,
+    private val onMoveCursor: (Int) -> Unit,
     onCycleLanguage: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleAutoReturn: () -> Unit,
@@ -44,6 +53,9 @@ internal class VoiceImeView(
     private val baseBottomPadding = dp(14)
     private var lastPreviewRawText: String? = null
     private var lastPreviewAvailWidth: Int = -1
+    private var handledPrimaryByTouch = false
+    private var handledBackspaceByTouch = false
+    private var handledSpaceByTouch = false
 
     private val languageChip = createChipButton(onCycleLanguage)
     private val modeChip = createChipButton(onToggleMode)
@@ -66,7 +78,6 @@ internal class VoiceImeView(
         maxLines = LivePreviewTailFitter.DEFAULT_MAX_LINES
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = pillDrawable(palette.chipBg, dp(12f))
         visibility = View.GONE
     }
 
@@ -128,17 +139,48 @@ internal class VoiceImeView(
         setOnClickListener { onCancelAction() }
     }
 
-    private val primaryButton = Button(context).apply {
+    private val primaryButton = TouchKeyButton(context).apply {
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
         minHeight = dp(52)
         setTextColor(Color.WHITE)
         background = pillDrawable(palette.primary, dp(18f))
-        setOnClickListener { onPrimaryAction() }
+        setOnClickListener {
+            if (handledPrimaryByTouch) {
+                handledPrimaryByTouch = false
+                return@setOnClickListener
+            }
+            onPrimaryAction()
+        }
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (!view.isEnabled) return@setOnTouchListener false
+                    view.isPressed = true
+                    handledPrimaryByTouch = false
+                    onPrimaryPressStart()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    handledPrimaryByTouch = true
+                    onPrimaryPressEnd()
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    handledPrimaryByTouch = false
+                    onPrimaryPressCancel()
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
-    private val backspaceButton = Button(context).apply {
+    private val backspaceButton = TouchKeyButton(context).apply {
         text = "⌫"
         contentDescription = context.getString(R.string.ime_backspace_description)
         textSize = 18f
@@ -146,7 +188,38 @@ internal class VoiceImeView(
         minWidth = dp(52)
         setTextColor(palette.textPrimary)
         background = pillDrawable(palette.chipBg, dp(16f))
-        setOnClickListener { onBackspace() }
+        setOnClickListener {
+            if (handledBackspaceByTouch) {
+                handledBackspaceByTouch = false
+                return@setOnClickListener
+            }
+            onBackspace()
+        }
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (!view.isEnabled) return@setOnTouchListener false
+                    view.isPressed = true
+                    handledBackspaceByTouch = false
+                    onBackspacePressStart()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    handledBackspaceByTouch = true
+                    onBackspacePressEnd()
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    handledBackspaceByTouch = false
+                    onBackspacePressEnd()
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private val enterButton = Button(context).apply {
@@ -158,6 +231,92 @@ internal class VoiceImeView(
         setTextColor(palette.textPrimary)
         background = pillDrawable(palette.chipBg, dp(16f))
         setOnClickListener { onEnter() }
+    }
+
+    private val commaButton = createPunctuationButton(",", R.string.ime_punctuation_comma_description)
+    private val periodButton = createPunctuationButton(".", R.string.ime_punctuation_period_description)
+    private val questionButton = createPunctuationButton("?", R.string.ime_punctuation_question_description)
+    private val exclamationButton = createPunctuationButton("!", R.string.ime_punctuation_exclamation_description)
+
+    private val spaceButton = TouchKeyButton(context).apply {
+        text = context.getString(R.string.ime_space_label)
+        contentDescription = context.getString(R.string.ime_space_description)
+        textSize = 13f
+        isAllCaps = false
+        minHeight = dp(44)
+        setTextColor(palette.textSecondary)
+        background = pillDrawable(palette.chipBg, dp(14f))
+        setOnClickListener {
+            if (handledSpaceByTouch) {
+                handledSpaceByTouch = false
+                return@setOnClickListener
+            }
+            onQuickText(" ")
+        }
+
+        val slopPx = dp(10f)
+        val stepPx = dp(14f)
+        var downX = 0f
+        var lastStepX = 0f
+        var didSwipe = false
+
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (!view.isEnabled) return@setOnTouchListener false
+                    downX = event.x
+                    lastStepX = event.x
+                    didSwipe = false
+                    handledSpaceByTouch = false
+                    view.isPressed = true
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!didSwipe && abs(event.x - downX) >= slopPx) {
+                        didSwipe = true
+                        lastStepX = downX + if (event.x > downX) slopPx else -slopPx
+                    }
+                    if (didSwipe) {
+                        while (event.x - lastStepX >= stepPx) {
+                            onMoveCursor(1)
+                            lastStepX += stepPx
+                        }
+                        while (event.x - lastStepX <= -stepPx) {
+                            onMoveCursor(-1)
+                            lastStepX -= stepPx
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    if (!didSwipe) {
+                        handledSpaceByTouch = true
+                        onQuickText(" ")
+                        view.performClick()
+                    }
+                    didSwipe = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    didSwipe = false
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private val quickEditRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(commaButton, LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(4) })
+        addView(periodButton, LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(4) })
+        addView(spaceButton, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+        addView(questionButton, LayoutParams(dp(42), dp(44)).apply { marginEnd = dp(4) })
+        addView(exclamationButton, LayoutParams(dp(42), dp(44)))
     }
 
     private val passwordBackButton = Button(context).apply {
@@ -252,8 +411,20 @@ internal class VoiceImeView(
             addView(passwordBackButton, LayoutParams(0, dp(52), 1f))
         }
         addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            quickEditRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            },
+        )
 
         render(VoiceImeUiState())
+    }
+
+    override fun onDetachedFromWindow() {
+        onBackspacePressEnd()
+        onPrimaryPressCancel()
+        super.onDetachedFromWindow()
     }
 
     fun render(state: VoiceImeUiState) {
@@ -298,24 +469,20 @@ internal class VoiceImeView(
         if (showPreviewStrip) {
             previewView.visibility = View.VISIBLE
             if (state.livePreviewText.isNotBlank()) {
-                applyFittedLivePreview(state.livePreviewText)
+                previewView.background = pillDrawable(palette.chipBg, dp(12f))
                 previewView.setTextColor(palette.textPrimary)
+                applyFittedLivePreview(state.livePreviewText)
             } else {
                 lastPreviewRawText = null
                 lastPreviewAvailWidth = -1
-                previewView.text = context.getString(
-                    when (state.isLiveConnected) {
-                        true -> R.string.ime_preview_waiting_live
-                        false -> R.string.ime_preview_batch_fallback
-                        null -> R.string.ime_preview_connecting
-                    },
-                )
-                previewView.setTextColor(palette.textMuted)
+                previewView.text = ""
+                previewView.background = null
             }
         } else {
             lastPreviewRawText = null
             lastPreviewAvailWidth = -1
             previewView.text = ""
+            previewView.background = null
             previewView.visibility = View.GONE
         }
 
@@ -363,6 +530,7 @@ internal class VoiceImeView(
             primaryButton.visibility = View.GONE
             backspaceButton.visibility = View.GONE
             enterButton.visibility = View.GONE
+            quickEditRow.visibility = View.GONE
             passwordBackButton.visibility = View.VISIBLE
         } else {
             passwordBackButton.visibility = View.GONE
@@ -371,13 +539,61 @@ internal class VoiceImeView(
             undoButton.visibility = if (!busy && state.canUndoLastCommit) View.VISIBLE else View.GONE
             backspaceButton.visibility = if (!busy) View.VISIBLE else View.GONE
             enterButton.visibility = if (!busy) View.VISIBLE else View.GONE
+            quickEditRow.visibility = View.VISIBLE
+
+            val quickEnabled = !busy
+            commaButton.isEnabled = quickEnabled
+            periodButton.isEnabled = quickEnabled
+            spaceButton.isEnabled = quickEnabled
+            questionButton.isEnabled = quickEnabled
+            exclamationButton.isEnabled = quickEnabled
+            quickEditRow.alpha = if (quickEnabled) 1f else 0.4f
+
+            when (state.actionType) {
+                ImeActionType.SEND -> {
+                    enterButton.text = "➤"
+                    enterButton.contentDescription = context.getString(R.string.ime_action_send_description)
+                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.setTextColor(palette.activeChipText)
+                }
+                ImeActionType.SEARCH -> {
+                    enterButton.text = "⌕"
+                    enterButton.contentDescription = context.getString(R.string.ime_action_search_description)
+                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.setTextColor(palette.activeChipText)
+                }
+                ImeActionType.GO -> {
+                    enterButton.text = "→"
+                    enterButton.contentDescription = context.getString(R.string.ime_action_go_description)
+                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.setTextColor(palette.activeChipText)
+                }
+                ImeActionType.DONE -> {
+                    enterButton.text = "✓"
+                    enterButton.contentDescription = context.getString(R.string.ime_action_done_description)
+                    enterButton.background = pillDrawable(palette.activeChipBg, dp(16f))
+                    enterButton.setTextColor(palette.activeChipText)
+                }
+                ImeActionType.NEXT -> {
+                    enterButton.text = "⇥"
+                    enterButton.contentDescription = context.getString(R.string.ime_action_next_description)
+                    enterButton.background = pillDrawable(palette.chipBg, dp(16f))
+                    enterButton.setTextColor(palette.textPrimary)
+                }
+                ImeActionType.NEWLINE -> {
+                    enterButton.text = "↵"
+                    enterButton.contentDescription = context.getString(R.string.ime_enter_description)
+                    enterButton.background = pillDrawable(palette.chipBg, dp(16f))
+                    enterButton.setTextColor(palette.textPrimary)
+                }
+            }
 
             when (state.phase) {
                 VoiceImePhase.STARTING_MIC -> {
                     primaryButton.text = context.getString(R.string.ime_starting_mic)
                     primaryButton.contentDescription = context.getString(R.string.ime_starting_mic)
                     primaryButton.background = pillDrawable(palette.disabledButton, dp(18f))
-                    primaryButton.isEnabled = false
+                    primaryButton.isEnabled = true
                 }
                 VoiceImePhase.RECORDING -> {
                     primaryButton.text = context.getString(R.string.ime_stop)
@@ -490,6 +706,26 @@ internal class VoiceImeView(
 
     private fun formatElapsed(seconds: Int): String =
         String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+
+    private fun createPunctuationButton(
+        symbol: String,
+        descriptionRes: Int,
+    ): Button = Button(context).apply {
+        text = symbol
+        contentDescription = context.getString(descriptionRes)
+        textSize = 16f
+        isAllCaps = false
+        minHeight = dp(44)
+        minWidth = dp(42)
+        setPadding(0, 0, 0, 0)
+        setTextColor(palette.textPrimary)
+        background = pillDrawable(palette.chipBg, dp(14f))
+        setOnClickListener { onQuickText(symbol) }
+    }
+
+    private class TouchKeyButton(context: Context) : Button(context) {
+        override fun performClick(): Boolean = super.performClick()
+    }
 
     private fun createChipButton(onClick: () -> Unit): Button = Button(context).apply {
         textSize = 12f

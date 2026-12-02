@@ -1,5 +1,6 @@
 package az.fadayat.voicetyping.service
 
+import android.view.inputmethod.EditorInfo
 import az.fadayat.voicetyping.domain.TranscriptionLanguage
 import az.fadayat.voicetyping.domain.TranscriptionMode
 import az.fadayat.voicetyping.domain.TranscriptionResult
@@ -35,10 +36,36 @@ enum class ImeHaptic {
     SUCCESS,
     ERROR,
     KEY_TAP,
+    LONG_PRESS_ACTION,
+    CURSOR_TICK,
+}
+
+enum class ImeActionType {
+    NEWLINE,
+    SEND,
+    SEARCH,
+    DONE,
+    NEXT,
+    GO,
+}
+
+internal fun resolveImeActionType(imeOptions: Int): ImeActionType {
+    if ((imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+        return ImeActionType.NEWLINE
+    }
+    return when (imeOptions and EditorInfo.IME_MASK_ACTION) {
+        EditorInfo.IME_ACTION_SEND -> ImeActionType.SEND
+        EditorInfo.IME_ACTION_SEARCH -> ImeActionType.SEARCH
+        EditorInfo.IME_ACTION_DONE -> ImeActionType.DONE
+        EditorInfo.IME_ACTION_NEXT -> ImeActionType.NEXT
+        EditorInfo.IME_ACTION_GO -> ImeActionType.GO
+        else -> ImeActionType.NEWLINE
+    }
 }
 
 data class VoiceImeUiState(
     val phase: VoiceImePhase = VoiceImePhase.IDLE,
+    val actionType: ImeActionType = ImeActionType.NEWLINE,
     val language: TranscriptionLanguage = TranscriptionLanguage.AZERBAIJANI,
     val mode: TranscriptionMode = TranscriptionMode.VERBATIM,
     val codeSwitchingEnglish: Boolean = true,
