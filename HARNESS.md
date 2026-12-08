@@ -65,7 +65,8 @@ adb emu kill
 Run these checks before packaging or committing:
 
 ```bash
-# 1. Verify APK permissions (MUST only contain INTERNET, RECORD_AUDIO, and AndroidX dynamic receiver)
+# 1. Check INTERNET, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS, BLUETOOTH (through API 30),
+# BLUETOOTH_CONNECT and the app-private AndroidX dynamic receiver permission.
 aapt2 dump permissions app/build/outputs/apk/debug/app-debug.apk
 
 # 2. Verify IME service declaration (and absence of Accessibility/Overlay services)
@@ -83,28 +84,28 @@ Package local distribution APK (gitignored under `dist/`):
 
 ```bash
 mkdir -p dist
-cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceTyping-Android-v3.0.0.apk
-sha256sum dist/VoiceTyping-Android-v3.0.0.apk
+cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceTyping-Android-v3.1.1-debug.apk
+sha256sum dist/VoiceTyping-Android-v3.1.1-debug.apk
 ```
 
 Optional personal Telegram delivery (only when the user explicitly requests delivery in the active session):
 
 ```bash
-hermes send --to telegram "VoiceTyping Android v3.0.0 (debug) ready
-MEDIA:$PWD/dist/VoiceTyping-Android-v3.0.0.apk"
+hermes send --to telegram "VoiceTyping Android v3.1.1 (debug) ready
+MEDIA:$PWD/dist/VoiceTyping-Android-v3.1.1-debug.apk"
 ```
 
 ---
 
 ## 4. Real-Device Manual QA Checklist (User Microphone & Live Gemini Key)
 
-Automated tests mock Gemini HTTP/WebSocket traffic and audio hardware. After sideloading `dist/VoiceTyping-Android-v3.0.0.apk` onto a physical Android phone:
+Automated tests mock Gemini HTTP/WebSocket traffic and audio hardware. On a physical Android phone, check the exact v3.1.1 candidate chosen for distribution.
 
-1. **Upgrade & API Key:** Install over previous debug APK (`v2.x`) → verify existing encrypted API key is still present → tap **Verify key / Açarı yoxla** → confirm valid status.
+1. **Installation and key.** Check in-place beta upgrades with the same debug package name and signer. Check the signed release separately alongside the public v2.0.2 beta. It has its own application ID, so enable its keyboard, grant microphone permission and enter the key again.
 2. **Test Box Dictation:** Enable/select VoiceTyping IME → open in-app **Quick Dictation Test** field → tap **Speak / Danış**, say a natural Azerbaijani sentence mixed with English tech terms (e.g. *"Bu gün backend API-də kiçik bug düzəltdik"*), tap **Stop / Dayandır**.
    - Expected: Animated waveform + timer respond to voice; live preview appears if enabled; full transcript is committed cleanly with zero trailing word truncation.
 3. **Cancel & No-Freeze Check:** Start recording and immediately tap **Cancel** during `STARTING_MIC`, during `RECORDING`, and during `PROCESSING` (or with airplane mode / slow network).
    - Expected: Instant return to `IDLE`, zero stuck UI, zero partial text inserted.
 4. **Offline Retry Check:** Turn off internet, dictate a sentence, stop → confirm error message appears with **Retry last audio** button → turn internet back on → tap **Retry** → confirm saved RAM audio transcribes and commits cleanly; confirm switching fields clears the buffer.
-5. **Quiet Speech & Consecutive Dictation:** Disable "Auto-return", dictate two consecutive sentences → verify automatic leading space between sentences, **Undo** removes only the last dictation, **Backspace (⌫)** and **Enter (↵)** work cleanly, and quiet speech is not falsely rejected as silence.
+5. **Quiet speech and consecutive dictation.** Disable auto-return and dictate two sentences. Check the separating space and undo the second sentence while the cursor remains at its end. Dictate again, tap elsewhere in the same field and confirm Undo becomes unavailable. Check backspace, Enter and quiet speech.
 6. **Password Field & Banking Sanity:** Focus a password field (e.g., API key input or system login) → verify VoiceTyping shows the password-blocked banner and disables recording. Open sensitive apps (e.g., Birbank) and confirm normal behavior and that Gboard remains installed/intact.

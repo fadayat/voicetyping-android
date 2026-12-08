@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -212,7 +213,7 @@ class VoiceImeControllerTest {
     fun consecutiveDictationAddsSpaceAndUndoDeletesCommittedLength() = runTest {
         val harness = createHarness(this)
         harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = false)
-        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInput(isPassword = false, initialSelStart = 12, initialSelEnd = 12)
         runCurrent()
 
         // Dictation 1
@@ -227,6 +228,8 @@ class VoiceImeControllerTest {
         )
         runCurrent()
         assertEquals("Salam", harness.committedTexts[0])
+        assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+        harness.controller.onUpdateSelection(12, 12, 17, 17, -1, -1)
         assertTrue(harness.controller.uiState.value.canUndoLastCommit)
 
         // Dictation 2 adds separating space automatically
@@ -243,10 +246,97 @@ class VoiceImeControllerTest {
         runCurrent()
         assertEquals(" dünya", harness.committedTexts[1])
 
-        // Undo removes exact length of second commit (" dünya".length == 6)
+        harness.controller.onUpdateSelection(17, 17, 23, 23, -1, -1)
         harness.controller.onUndoLastCommit()
-        assertEquals(listOf(6), harness.deletedCounts)
+        assertEquals(listOf(17 to 23), harness.removedRanges)
+        assertTrue(harness.deletedCounts.isEmpty())
         assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+    }
+
+    @Test
+    fun movingOrSelectingInTheEditorPermanentlyDisablesUndo() = runTest {
+        for ((newStart, newEnd) in listOf(2 to 2, 5 to 9)) {
+            val harness = createHarness(this)
+            harness.controller.onStartInput(isPassword = false, initialSelStart = 8, initialSelEnd = 8)
+            dictate(harness, "Salam")
+            harness.controller.onUpdateSelection(8, 8, 13, 13, -1, -1)
+            assertTrue(harness.controller.uiState.value.canUndoLastCommit)
+
+            harness.controller.onUpdateSelection(13, 13, newStart, newEnd, -1, -1)
+            harness.controller.onUpdateSelection(newStart, newEnd, 13, 13, -1, -1)
+            assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+            harness.controller.onUndoLastCommit()
+            assertTrue(harness.removedRanges.isEmpty())
+        }
+    }
+
+    @Test
+    fun unknownSelectedAndComposingRangesDoNotAuthorizeUndo() = runTest {
+        for ((start, end) in listOf(-1 to -1, 4 to 7, 7 to 4, 4 to 4)) {
+            val harness = createHarness(this)
+            harness.controller.onStartInput(isPassword = false, initialSelStart = start, initialSelEnd = end)
+            if (start == 4 && end == 4) {
+                harness.controller.onUpdateSelection(4, 4, 4, 4, 4, 7)
+            }
+            dictate(harness, "Salam")
+            harness.controller.onUpdateSelection(start, end, 9, 9, -1, -1)
+            harness.controller.onUndoLastCommit()
+            assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+            assertTrue(harness.removedRanges.isEmpty())
+            assertEquals(listOf("Salam"), harness.committedTexts)
+        }
+    }
+
+    @Test
+    fun missingOrStaleSelectionAcknowledgementCannotArmUndo() = runTest {
+        val harness = createHarness(this)
+        harness.controller.onStartInput(isPassword = false, initialSelStart = 3, initialSelEnd = 3)
+        dictate(harness, "Salam")
+        harness.controller.onUndoLastCommit()
+        assertTrue(harness.removedRanges.isEmpty())
+
+        harness.controller.onUpdateSelection(2, 2, 8, 8, -1, -1)
+        harness.controller.onUndoLastCommit()
+        assertFalse(harness.controller.uiState.value.canUndoLastCommit)
+        assertTrue(harness.removedRanges.isEmpty())
+
+        dictate(harness, "dünya")
+        harness.controller.onStartInput(isPassword = false, initialSelStart = 0, initialSelEnd = 0)
+        harness.controller.onUpdateSelection(8, 8, 13, 13, -1, -1)
+        harness.controller.onUndoLastCommit()
+        assertTrue(harness.removedRanges.isEmpty())
+    }
+
+    @Test
+    fun lateSealFromPreviousEditorCannotSupplyTheNextWatchdogRetry() = runTest {
+        val harness = createHarness(this, processingTimeoutMs = 200L)
+        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        val oldSeal = harness.repository.sealedCallback
+        val oldAudio = byteArrayOf(1, 2)
+
+        harness.controller.onStartInput(isPassword = false)
+        for (currentAudio in listOf(null, byteArrayOf(3, 4))) {
+            harness.repository.resetDeferred()
+            harness.controller.onPrimaryAction()
+            runCurrent()
+            harness.audioSource.emitStarted()
+            runCurrent()
+            harness.controller.onPrimaryAction()
+            if (currentAudio != null) harness.repository.sealRecording(currentAudio)
+            // The repository can still invoke a retired session's callback from its IO thread.
+            val lateSeal = Thread { oldSeal(oldAudio) }
+            lateSeal.start()
+            lateSeal.join()
+
+            advanceTimeBy(201L)
+            assertEquals(VoiceImeError.SERVICE_DELAY, harness.controller.uiState.value.error)
+            assertEquals(currentAudio != null, harness.controller.uiState.value.canRetryLastRecording)
+            harness.controller.onRetryLastRecording()
+            runCurrent()
+            assertArrayEquals(currentAudio, harness.repository.lastRetriedPcm)
+        }
     }
 
     @Test
@@ -594,7 +684,7 @@ class VoiceImeControllerTest {
     fun quickPunctuationSpaceAndCursorMoveManageSpacingAndUndoCleanly() = runTest {
         val harness = createHarness(this)
         harness.settings.config = TranscriptionConfig(autoReturnToPreviousKeyboard = false)
-        harness.controller.onStartInput(isPassword = false)
+        harness.controller.onStartInput(isPassword = false, initialSelStart = 0, initialSelEnd = 0)
         runCurrent()
 
         // First dictation
@@ -608,6 +698,7 @@ class VoiceImeControllerTest {
             TranscriptionResult.Success("Salam", TranscriptionResult.Route.LIVE),
         )
         runCurrent()
+        harness.controller.onUpdateSelection(0, 0, 5, 5, -1, -1)
         assertTrue(harness.controller.uiState.value.canUndoLastCommit)
 
         // Comma clears undo and keeps trailing-space rule for next dictation
@@ -733,6 +824,18 @@ class VoiceImeControllerTest {
 
     private fun voicedChunk(): ByteArray = ByteArray(1_600) { 10 }
 
+    private fun TestScope.dictate(harness: Harness, text: String) {
+        harness.repository.resetDeferred()
+        harness.controller.onPrimaryAction()
+        runCurrent()
+        harness.audioSource.emitStarted()
+        runCurrent()
+        harness.controller.onPrimaryAction()
+        harness.audioSource.finishCapture()
+        harness.repository.completeTranscribe(TranscriptionResult.Success(text, TranscriptionResult.Route.LIVE))
+        runCurrent()
+    }
+
     private fun createHarness(
         testScope: TestScope,
         processingTimeoutMs: Long = 45_000L,
@@ -747,6 +850,7 @@ class VoiceImeControllerTest {
         val clock = AtomicLong(1_000L)
         val committed = mutableListOf<String>()
         val deleted = mutableListOf<Int>()
+        val removedRanges = mutableListOf<Pair<Int, Int>>()
         val cursorMoves = mutableListOf<Int>()
         val haptics = mutableListOf<ImeHaptic>()
         val recordedUsage = mutableListOf<Pair<TranscriptionResult.Route, Long>>()
@@ -763,6 +867,10 @@ class VoiceImeControllerTest {
             hasMicPermission = hasMicPermission,
             commitText = { text ->
                 committed += text
+                true
+            },
+            removeCommittedRange = { start, end ->
+                removedRanges += start to end
                 true
             },
             deleteBackward = { count ->
@@ -802,6 +910,7 @@ class VoiceImeControllerTest {
             clock = clock,
             committedTexts = committed,
             deletedCounts = deleted,
+            removedRanges = removedRanges,
             cursorMoves = cursorMoves,
             haptics = haptics,
             recordedUsage = recordedUsage,
@@ -819,6 +928,7 @@ class VoiceImeControllerTest {
         val clock: AtomicLong,
         val committedTexts: MutableList<String>,
         val deletedCounts: MutableList<Int>,
+        val removedRanges: MutableList<Pair<Int, Int>>,
         val cursorMoves: MutableList<Int>,
         val haptics: MutableList<ImeHaptic>,
         val recordedUsage: MutableList<Pair<TranscriptionResult.Route, Long>>,
@@ -897,7 +1007,10 @@ class VoiceImeControllerTest {
             TranscriptionResult.Success("OK", TranscriptionResult.Route.BATCH_TRANSCRIBE)
         private var transcribeDeferred = CompletableDeferred<TranscriptionResult>()
         private var previewCallback: (String) -> Unit = {}
-        private var sealedCallback: (ByteArray) -> Unit = {}
+        var sealedCallback: (ByteArray) -> Unit = {}
+            private set
+        var lastRetriedPcm: ByteArray? = null
+            private set
         private var liveStatusCallback: (Boolean) -> Unit = {}
 
         fun resetDeferred() {
@@ -937,7 +1050,10 @@ class VoiceImeControllerTest {
             apiKey: String,
             pcm: ByteArray,
             config: TranscriptionConfig,
-        ): TranscriptionResult = nextPcmResult
+        ): TranscriptionResult {
+            lastRetriedPcm = pcm
+            return nextPcmResult
+        }
 
         override suspend fun verifyApiKey(apiKey: String): ApiKeyVerificationResult =
             ApiKeyVerificationResult.VALID

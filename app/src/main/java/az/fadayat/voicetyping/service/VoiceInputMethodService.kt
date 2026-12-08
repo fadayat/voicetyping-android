@@ -59,6 +59,7 @@ class VoiceInputMethodService : InputMethodService() {
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             },
             commitText = { text -> currentInputConnection?.commitText(text, 1) == true },
+            removeCommittedRange = ::removeCommittedRange,
             deleteBackward = { count -> currentInputConnection?.deleteSurroundingText(count, 0) == true },
             sendEnterAction = ::performEnterOrAction,
             switchToPreviousIme = ::switchBack,
@@ -123,7 +124,15 @@ class VoiceInputMethodService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         val isPassword = attribute?.let { EditorSecurity.isPasswordInput(it.inputType) } == true
         val actionType = resolveImeActionType(attribute?.imeOptions ?: 0)
-        controller.onStartInput(isPassword, actionType)
+        controller.onStartInput(isPassword, actionType, attribute?.initialSelStart ?: -1, attribute?.initialSelEnd ?: -1)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        controller.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -153,6 +162,19 @@ class VoiceInputMethodService : InputMethodService() {
         if (currentInputConnection == null) return false
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         return true
+    }
+
+    private fun removeCommittedRange(start: Int, end: Int): Boolean {
+        val connection = currentInputConnection ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return connection.replaceText(start, end, "", 1, null)
+        }
+        if (!connection.beginBatchEdit()) return false
+        return try {
+            connection.finishComposingText() && connection.setSelection(start, end) && connection.commitText("", 1)
+        } finally {
+            connection.endBatchEdit()
+        }
     }
 
     private fun performClearAll(): Boolean {

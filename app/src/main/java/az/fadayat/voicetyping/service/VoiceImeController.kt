@@ -11,6 +11,7 @@ import az.fadayat.voicetyping.domain.TranscriptionRepository
 import az.fadayat.voicetyping.domain.TranscriptionResult
 import az.fadayat.voicetyping.domain.TranscriptionSettingsRepository
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ internal class VoiceImeController(
     private val apiKeyProvider: suspend () -> String?,
     private val hasMicPermission: () -> Boolean,
     private val commitText: (String) -> Boolean,
+    private val removeCommittedRange: (Int, Int) -> Boolean,
     private val deleteBackward: (Int) -> Boolean,
     private val sendEnterAction: () -> Unit,
     private val switchToPreviousIme: () -> Unit,
@@ -72,10 +74,16 @@ internal class VoiceImeController(
     private var backspaceRepeatJob: Job? = null
     private var activeAudioHandle: AudioCaptureHandle? = null
 
-    @Volatile
-    private var currentSessionSealedPcm: ByteArray? = null
+    // IO may seal only its own active recording. Cancellation retires that slot.
+    private class Recording(val pcm: ByteArray? = null)
+    private val recording = AtomicReference<Recording?>()
     private var lastFailedPcm: ByteArray? = null
-    private var lastCommittedLength = 0
+
+    private data class DictationRange(val start: Int, val end: Int, val hadPreviousCommit: Boolean)
+    private var lastDictation: DictationRange? = null
+    private var caret: Int? = null
+    private val canUndo: Boolean
+        get() = lastDictation?.let { caret == it.end } == true
     private var didCommitInCurrentEditor = false
 
     private var recordTappedAtMs = 0L
@@ -88,6 +96,8 @@ internal class VoiceImeController(
     fun onStartInput(
         isPassword: Boolean,
         actionType: ImeActionType = ImeActionType.NEWLINE,
+        initialSelStart: Int = -1,
+        initialSelEnd: Int = -1,
     ) {
         editorGeneration++
         backspaceRepeatJob?.cancel()
@@ -97,7 +107,8 @@ internal class VoiceImeController(
         passwordField = isPassword
         currentActionType = actionType
         lastFailedPcm = null
-        lastCommittedLength = 0
+        lastDictation = null
+        caret = initialSelStart.takeIf { !isPassword && it >= 0 && it == initialSelEnd }
         didCommitInCurrentEditor = false
         resetUiForCurrentField()
         reloadSettings(shouldPreconnect = false, shouldAutoStart = false)
@@ -130,10 +141,8 @@ internal class VoiceImeController(
         cancelActiveSession(resetToIdle = true)
         cancelPreconnect()
         lastFailedPcm = null
-        lastCommittedLength = 0
-        mutableUiState.update {
-            it.copy(canRetryLastRecording = false, canUndoLastCommit = false)
-        }
+        discardUndo()
+        mutableUiState.update { it.copy(canRetryLastRecording = false) }
     }
 
     fun onDestroy() {
@@ -145,7 +154,32 @@ internal class VoiceImeController(
         cancelActiveSession(resetToIdle = false)
         cancelPreconnect()
         lastFailedPcm = null
-        lastCommittedLength = 0
+        discardUndo()
+    }
+
+    fun onUpdateSelection(
+        oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        val nextCaret = newStart.takeIf {
+            !passwordField && it >= 0 && it == newEnd && candidatesStart == -1 && candidatesEnd == -1
+        }
+        lastDictation?.let { range ->
+            // The first update must acknowledge this insertion. Later updates must leave it in place.
+            val expectedOld = caret ?: range.start
+            if (oldStart != expectedOld || oldEnd != expectedOld || nextCaret != range.end) {
+                lastDictation = null
+                didCommitInCurrentEditor = false
+            }
+        }
+        caret = nextCaret
+        mutableUiState.update { it.copy(canUndoLastCommit = canUndo) }
+    }
+
+    private fun discardUndo() {
+        lastDictation = null
+        caret = null
+        mutableUiState.update { it.copy(canUndoLastCommit = false) }
     }
 
     fun onPrimaryAction() {
@@ -218,7 +252,7 @@ internal class VoiceImeController(
         val generation = editorGeneration
         val session = sessionGeneration
         val config = currentConfig
-        currentSessionSealedPcm = pcm
+        recording.set(Recording(pcm))
         recordTappedAtMs = clock.elapsedRealtimeMs()
         micStartedAtMs = recordTappedAtMs
         stopRequestedAtMs = recordTappedAtMs
@@ -261,14 +295,11 @@ internal class VoiceImeController(
     }
 
     fun onUndoLastCommit() {
-        if (passwordField || lastCommittedLength <= 0 || mutableUiState.value.phase in BUSY_PHASES) {
-            return
-        }
-        val length = lastCommittedLength
-        lastCommittedLength = 0
+        val range = lastDictation ?: return
+        if (!canUndo || passwordField || mutableUiState.value.phase in BUSY_PHASES) return
+        discardUndo()
         hapticFeedback(ImeHaptic.KEY_TAP)
-        deleteBackward(length)
-        mutableUiState.update { it.copy(canUndoLastCommit = false) }
+        if (removeCommittedRange(range.start, range.end)) didCommitInCurrentEditor = range.hadPreviousCommit
     }
 
     fun onBackspace() {
@@ -307,10 +338,9 @@ internal class VoiceImeController(
                 return@launch
             }
             hapticFeedback(ImeHaptic.LONG_PRESS_ACTION)
+            discardUndo()
             val cleared = clearAllText()
             didCommitInCurrentEditor = false
-            lastCommittedLength = 0
-            mutableUiState.update { it.copy(canUndoLastCommit = false) }
             if (!cleared) {
                 var chunks = 0
                 while (chunks < BACKSPACE_FALLBACK_MAX_CHUNKS &&
@@ -318,6 +348,7 @@ internal class VoiceImeController(
                     !passwordField &&
                     mutableUiState.value.phase !in BUSY_PHASES
                 ) {
+                    discardUndo()
                     deleteBackward(BACKSPACE_FALLBACK_CHUNK_SIZE)
                     chunks++
                     delay(BACKSPACE_FALLBACK_INTERVAL_MS)
@@ -334,38 +365,34 @@ internal class VoiceImeController(
     fun onQuickText(text: String) {
         if (passwordField || mutableUiState.value.phase in BUSY_PHASES || text.isEmpty()) return
         hapticFeedback(ImeHaptic.KEY_TAP)
+        discardUndo()
         if (commitText(text)) {
-            lastCommittedLength = 0
             didCommitInCurrentEditor = text != " "
-            mutableUiState.update { it.copy(canUndoLastCommit = false) }
         }
     }
 
     fun onMoveCursor(direction: Int) {
         if (passwordField || mutableUiState.value.phase in BUSY_PHASES || direction == 0) return
         hapticFeedback(ImeHaptic.CURSOR_TICK)
+        discardUndo()
         moveCursor(direction)
-        lastCommittedLength = 0
         didCommitInCurrentEditor = false
-        mutableUiState.update { it.copy(canUndoLastCommit = false) }
     }
 
     private fun performSingleBackspace(withHaptic: Boolean) {
         if (withHaptic) {
             hapticFeedback(ImeHaptic.KEY_TAP)
         }
+        discardUndo()
         sendBackspaceKey()
-        lastCommittedLength = 0
-        mutableUiState.update { it.copy(canUndoLastCommit = false) }
     }
 
     fun onEnter() {
         if (mutableUiState.value.phase in BUSY_PHASES) return
         hapticFeedback(ImeHaptic.KEY_TAP)
+        discardUndo()
         sendEnterAction()
         didCommitInCurrentEditor = false
-        lastCommittedLength = 0
-        mutableUiState.update { it.copy(canUndoLastCommit = false) }
     }
 
     fun onCycleLanguage() {
@@ -446,7 +473,8 @@ internal class VoiceImeController(
         val session = sessionGeneration
         val config = currentConfig
         lastFailedPcm = null
-        currentSessionSealedPcm = null
+        val unsealed = Recording()
+        recording.set(unsealed)
         recordTappedAtMs = clock.elapsedRealtimeMs()
         micStartedAtMs = 0L
         stopRequestedAtMs = 0L
@@ -545,9 +573,7 @@ internal class VoiceImeController(
                         }
                     },
                     onRecordingSealed = { pcm ->
-                        if (generation == editorGeneration && session == sessionGeneration && !passwordField) {
-                            currentSessionSealedPcm = pcm
-                        }
+                        recording.compareAndSet(unsealed, Recording(pcm))
                     },
                     onLiveStatusChanged = { liveActive ->
                         scope.launch {
@@ -576,7 +602,7 @@ internal class VoiceImeController(
                 }
             } catch (_: IOException) {
                 if (generation == editorGeneration && session == sessionGeneration) {
-                    val retryPcm = currentSessionSealedPcm
+                    val retryPcm = recording.getAndSet(null)?.pcm
                     if (!passwordField && retryPcm != null) lastFailedPcm = retryPcm
                     setError(VoiceImeError.NETWORK, canRetry = !passwordField && lastFailedPcm != null)
                 }
@@ -637,14 +663,9 @@ internal class VoiceImeController(
                 session == sessionGeneration &&
                 mutableUiState.value.phase == VoiceImePhase.PROCESSING
             ) {
-                val retryPcm = currentSessionSealedPcm
-                activeAudioHandle?.cancelImmediately()
-                activeAudioHandle = null
-                sessionJob?.cancel()
-                sessionJob = null
-                if (!passwordField && retryPcm != null) {
-                    lastFailedPcm = retryPcm
-                }
+                val retryPcm = recording.getAndSet(null)?.pcm
+                cancelActiveSession(resetToIdle = false)
+                lastFailedPcm = if (passwordField) null else retryPcm
                 setError(
                     error = VoiceImeError.SERVICE_DELAY,
                     canRetry = !passwordField && lastFailedPcm != null,
@@ -664,13 +685,13 @@ internal class VoiceImeController(
         watchdogJob?.cancel()
         watchdogJob = null
         activeAudioHandle = null
+        val sealedPcm = recording.getAndSet(null)?.pcm
 
         val resultReceivedAtMs = clock.elapsedRealtimeMs()
         when (result) {
             is TranscriptionResult.Success -> {
                 if (passwordField) {
                     lastFailedPcm = null
-                    currentSessionSealedPcm = null
                     mutableUiState.update {
                         it.copy(
                             phase = VoiceImePhase.PASSWORD_BLOCKED,
@@ -689,16 +710,28 @@ internal class VoiceImeController(
                     return
                 }
 
-                val committed = commitText(textToCommit)
+                // commitText replaces any selection or composing range. Offer Undo only when
+                // inserting at a known caret and the editor subsequently confirms the new position.
+                val start = caret
+                discardUndo()
+                if (start != null && start <= Int.MAX_VALUE - textToCommit.length) {
+                    lastDictation = DictationRange(start, start + textToCommit.length, didCommitInCurrentEditor)
+                }
+                val committed = try {
+                    commitText(textToCommit)
+                } catch (error: RuntimeException) {
+                    discardUndo()
+                    throw error
+                }
                 if (!committed) {
-                    val retryPcm = currentSessionSealedPcm
-                    if (retryPcm != null) lastFailedPcm = retryPcm
+                    discardUndo()
+                    if (sealedPcm != null) lastFailedPcm = sealedPcm
                     emitLatency("commit_failed", result.route, resultReceivedAtMs)
                     setError(VoiceImeError.COMMIT_FAILED, canRetry = lastFailedPcm != null)
                     return
                 }
 
-                val pcmBytes = currentSessionSealedPcm?.size?.toLong() ?: 0L
+                val pcmBytes = sealedPcm?.size?.toLong() ?: 0L
                 val audioDurationMs = if (pcmBytes > 0L) {
                     pcmBytes * 1_000L / PCM_BYTES_PER_SECOND
                 } else {
@@ -709,9 +742,7 @@ internal class VoiceImeController(
                 }
 
                 lastFailedPcm = null
-                currentSessionSealedPcm = null
                 didCommitInCurrentEditor = true
-                lastCommittedLength = textToCommit.length
                 emitLatency("success", result.route, resultReceivedAtMs)
                 hapticFeedback(ImeHaptic.SUCCESS)
 
@@ -723,7 +754,7 @@ internal class VoiceImeController(
                         livePreviewText = "",
                         error = null,
                         canRetryLastRecording = false,
-                        canUndoLastCommit = true,
+                        canUndoLastCommit = canUndo,
                     )
                 }
 
@@ -739,11 +770,10 @@ internal class VoiceImeController(
             }
             is TranscriptionResult.Failure -> {
                 emitLatency("failure_${result.reason.name.lowercase()}", null, resultReceivedAtMs)
-                val retryPcm = currentSessionSealedPcm
                 val retryable = !passwordField &&
-                    retryPcm != null &&
+                    sealedPcm != null &&
                     result.reason in RETRYABLE_FAILURE_REASONS
-                lastFailedPcm = if (retryable) retryPcm else null
+                lastFailedPcm = if (retryable) sealedPcm else null
                 setError(mapError(result.reason), canRetry = retryable)
             }
         }
@@ -758,6 +788,7 @@ internal class VoiceImeController(
     }
 
     private fun setError(error: VoiceImeError, canRetry: Boolean) {
+        recording.set(null)
         timerJob?.cancel()
         timerJob = null
         watchdogJob?.cancel()
@@ -840,7 +871,7 @@ internal class VoiceImeController(
         sessionGeneration++
         primaryPressStartedRecording = false
         pendingStopAfterMicStart = false
-        currentSessionSealedPcm = null
+        recording.set(null)
         timerJob?.cancel()
         timerJob = null
         watchdogJob?.cancel()
@@ -865,7 +896,7 @@ internal class VoiceImeController(
                 livePreviewText = "",
                 error = null,
                 canRetryLastRecording = false,
-                canUndoLastCommit = !passwordField && lastCommittedLength > 0,
+                canUndoLastCommit = !passwordField && canUndo,
             )
         }
     }

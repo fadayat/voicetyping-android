@@ -4,7 +4,9 @@
 
 [Ən son Android beta APK-sını endir](https://github.com/fadayat/voicetyping-android/releases/latest). Cari buraxılış v2.0.2-dir və test üçün debug imzalıdır.
 
-VoiceTyping Android üçün ayrıca səsli klaviaturadır. Gboard silinmir və aktiv qalır. Danışıq bitəndə VoiceTyping mətni birbaşa xanaya yazır, sonra əvvəlki klaviaturaya qayıdır.
+VoiceTyping Android üçün səsli klaviaturadır. Gboard-u aktiv saxla. Diktə bitəndə mətn birbaşa yazdığın xanaya əlavə olunur.
+
+Bu budaqda v3.1.1 namizədi hazırlanır. İctimai v2.0.2 beta və v3 buraxılış paketi telefonda ayrıca tətbiqlər kimi qurulur. V3 buraxılış paketinə keçəndə Gemini açarını yenidən daxil et, mikrofon icazəsini ver və yeni klaviaturanı aktivləşdir.
 
 ## İlkin sazlama
 
@@ -23,17 +25,17 @@ API açarı APK-yə yazılmır. Açar cihazda Android Keystore ilə qorunur.
 2. Klaviatura seçicisindən VoiceTyping-i seç.
 3. **Danış** düyməsinə toxun və danış.
 4. Bitirdikdə **Dayandır** düyməsinə toxun.
-5. Mətn aktiv xanaya yazılır və VoiceTyping əvvəlki klaviaturaya qayıdır.
+5. Mətn aktiv xanaya yazılır. V2.0.2 beta əvvəlki klaviaturaya qayıdır. V3-də növbəti cümləni diktə edə, keçid düyməsi ilə Gboard-a qayıda və ya ayarlarda avtomatik qayıdışı aça bilərsən.
 
 Avtomatik keçid alınmasa, **Gboard-a qayıt** düyməsinə bas və sistem siyahısından Gboard-u seç.
 
 VoiceTyping parol xanalarında səs yazısını bloklayır. Tətbiq aktiv xananın mövcud mətnini oxumur.
 
-Gecikməni azaltmaq üçün adi mətn xanasında klaviatura görünən kimi Gemini bağlantısı əvvəlcədən hazırlana bilər. **Danış** düyməsinə toxunana qədər mikrofon açılmır və səs göndərilmir.
+Adi mətn xanasında klaviatura açılarkən Gemini bağlantısı əvvəlcədən hazırlana bilər. Standart ayarlarla yazı **Danış** düyməsinə toxunanda başlayır. V3-də avtomatik başlatmanı seçsən, klaviaturanı açmaqla da diktəyə başlaya bilərsən.
 
 ## Təhlükəsizlik dəyişikliyi
 
-Version 2-də üzən düymə, “digər tətbiqlərin üzərində göstər” icazəsi və Accessibility xidməti tam silinib. Tətbiq yalnız internet və mikrofon icazəsi istəyir. Hazır mətn Android-in standart klaviatura API-si ilə xanaya yazılır.
+V2-dən bəri mətn Android-in standart klaviatura API-si ilə xanaya yazılır. V3 internet, mikrofon və səs yönləndirmə icazələrindən istifadə edir. Bluetooth qulaqlığının mikrofonunu seçsən, Android 12 və sonrakı versiyalarda yaxınlıqdakı cihazlara giriş icazəsi də istənir.
 
 Bu dəyişiklik bank tətbiqlərinin risk kimi gördüyü əsas imkanları aradan qaldırır. Buna baxmayaraq, hər bank tətbiqinin qərarına zəmanət vermək mümkün deyil. Cari APK debug imzalı və sideload edilmiş build-dir. Play Protect-i söndürmə. Tam istehsal etibarı üçün stabil release imzası və təsdiqlənmiş paylama kanalı lazımdır.
 
@@ -47,7 +49,7 @@ Bu dəyişiklik bank tətbiqlərinin risk kimi gördüyü əsas imkanları arada
 
 ## Məxfilik
 
-Səs transkripsiya üçün birbaşa Google Gemini API-yə göndərilir. Tətbiq səsi, transkripti və yazı sahəsinin məzmununu diskdə saxlamır. Tam məlumat üçün [PRIVACY.md](../PRIVACY.md) sənədini oxu.
+Səs transkripsiya üçün birbaşa Google Gemini API-yə göndərilir. Xəta baş verəndə v3 son yazını eyni xanada təkrar cəhd üçün operativ yaddaşda saxlayır. Xana dəyişəndə və ya klaviaturanı bağlayanda həmin yazı silinir. Aylıq istifadə sayğacı diktələrin sayını və müddətini cihazda saxlayır. [Məxfilik məlumatı](../PRIVACY.md)
 
 ## Mənbədən build
 

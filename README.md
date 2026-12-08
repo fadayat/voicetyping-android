@@ -13,16 +13,21 @@ VoiceTyping is an Azerbaijani voice input method for Android. Select it temporar
 
 [Download the latest Android beta](https://github.com/fadayat/voicetyping-android/releases/latest). The current release is v2.0.2, a debug-signed APK for sideloading and evaluation.
 
+This branch contains the v3.1.1 candidate. The public beta uses the
+`az.fadayat.voicetyping.debug` package. The v3 release build uses
+`az.fadayat.voicetyping` and a separate signing key. They can coexist.
+Set up your Gemini key, microphone permission and keyboard again in the release app.
+
 ## Why an input method
 
 Version 2 replaces the floating overlay and Accessibility service with Android's standard input-method API. VoiceTyping no longer requests permission to draw over other apps or control the screen. It sends the result directly to the active editor through `InputConnection.commitText` and never reads existing editor content.
 
-Gboard remains installed and enabled. VoiceTyping switches back to the previous keyboard after a successful transcription. If Android cannot identify the previous keyboard, it opens the system keyboard picker.
+Keep Gboard enabled. In v3, the keyboard stays open for the next dictation by default. Use the keyboard switch button to return, or enable automatic return after insertion. Long-press the switch button to open the system picker.
 
 ## Highlights
 
 - Uses the standard Android `InputMethodService` contract.
-- Requests only internet and microphone permissions.
+- Uses internet, microphone and audio-routing permissions. Optional Bluetooth microphone routing requests Nearby Devices access on Android 12 and later.
 - Streams 16 kHz mono PCM audio to Gemini Live while recording.
 - Prepares the Live connection while the keyboard is visible and sends 50 ms audio chunks.
 - Queues audio captured during connection setup so the beginning is not lost.
@@ -49,10 +54,10 @@ Select VoiceTyping keyboard
               |
         InputConnection.commitText
               |
-        return to previous keyboard
+        stay in VoiceTyping or return to the previous keyboard
 ```
 
-Audio remains in memory only for the active session. The in-memory copy supports validation and the batch fallback; it is discarded when the session ends.
+Audio stays in memory for validation and fallback. After a failure, v3 can keep the last recording available for retry in the same field. Hiding the keyboard, changing fields or starting a new recording clears it.
 
 ## Install and use
 
@@ -62,7 +67,7 @@ Audio remains in memory only for the active session. The in-memory copy supports
 4. Open Android's keyboard settings and enable **VoiceTyping səsli klaviatura**. Keep Gboard enabled.
 5. Focus a normal text field and select VoiceTyping from Android's keyboard picker.
 6. Tap **Danış**, speak, then tap **Dayandır**.
-7. VoiceTyping inserts the transcript and returns to the previous keyboard.
+7. VoiceTyping inserts the transcript. The public beta returns to the previous keyboard. In v3, use the switch button or enable automatic return.
 
 VoiceTyping is disabled in password fields.
 
@@ -108,9 +113,8 @@ For vulnerability reports, follow [SECURITY.md](SECURITY.md). Never include cred
 
 ## Current scope
 
-- The interface and transcription configuration target Azerbaijani (`az-AZ`).
-- The local APK is a debug build intended for evaluation.
-- Production distribution still needs release signing and store/developer verification.
+- V3 supports language selection, mixed Azerbaijani/English dictation and optional automatic recording when the keyboard opens.
+- The v3.1.1 release build is available for local verification. The public download still serves the v2.0.2 evaluation beta.
 - Gemini transcription endpoints and model names may change.
 
 ## Contributing
