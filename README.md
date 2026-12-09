@@ -5,88 +5,36 @@
 [![Android CI](https://github.com/fadayat/voicetyping-android/actions/workflows/android.yml/badge.svg)](https://github.com/fadayat/voicetyping-android/actions/workflows/android.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-VoiceTyping is an Azerbaijani voice input method for Android. Select it temporarily as the active keyboard, dictate text, and return to Gboard after the transcript is inserted.
-
-[Azərbaycan dilində quraşdırma təlimatı](docs/README.az.md)
+Azerbaijani and multilingual voice input method for Android built on `InputMethodService` and Gemini Live. [Azərbaycan dilində təlimat](docs/README.az.md).
 
 <p align="center">
-  <img src="docs/images/voice-keyboard.png" alt="VoiceTyping setup screen and Azerbaijani voice keyboard on Android" width="320">
+  <img src="docs/images/voice-keyboard.png" alt="VoiceTyping setup screen and Azerbaijani voice keyboard on Android" width="300">
 </p>
 
 ## Download
 
-[Download the latest Android beta](https://github.com/fadayat/voicetyping-android/releases/latest). The current release is v2.0.2, a debug-signed APK for sideloading and evaluation.
+- **Public beta (`v2.0.2`):** [Releases](https://github.com/fadayat/voicetyping-android/releases/latest) (`az.fadayat.voicetyping.debug`, debug-signed sideload).
+- **v3.1.1 candidate (`rewrite/v3-core`):** Uses `az.fadayat.voicetyping` with a separate signing key and can coexist with `v2.0.2`.
 
-This branch contains the v3.1.1 candidate. The public beta uses the
-`az.fadayat.voicetyping.debug` package. The v3 release build uses
-`az.fadayat.voicetyping` and a separate signing key. They can coexist.
-Set up your Gemini key, microphone permission and keyboard again in the release app.
+## Quick start
 
-## Why an input method
+1. Install the APK, open **VoiceTyping**, and save your own [Gemini API key](https://aistudio.google.com/).
+2. Grant microphone permission and enable **VoiceTyping səsli klaviatura** in Android keyboard settings (keep Gboard enabled).
+3. Switch to VoiceTyping from any normal text field, tap **Danış**, speak, then tap **Dayandır**.
+4. Use the switch key (or long-press `,` in v3) to return to Gboard.
 
-Version 2 replaces the floating overlay and Accessibility service with Android's standard input-method API. VoiceTyping no longer requests permission to draw over other apps or control the screen. It sends the result directly to the active editor through `InputConnection.commitText` and never reads existing editor content.
+## Architecture and privacy
 
-Keep Gboard enabled. In v3, the keyboard stays open for the next dictation by default. Use the keyboard switch button to return, or enable automatic return after insertion. Long-press the switch button to open the system picker.
+- **Standard IME only:** Uses `InputMethodService` and `InputConnection.commitText`; never requests Accessibility, overlay, or clipboard access, and never reads existing editor text.
+- **3-tier transcription:** Streams 16 kHz mono PCM to Gemini Live with batch fallback; keeps failed audio in volatile RAM for single-field retry only.
+- **Key & field safety:** Encrypts keys with Android Keystore AES-GCM and disables recording/insertion in password fields. See [PRIVACY.md](PRIVACY.md).
+- **Stack:** Kotlin, Jetpack Compose, Hilt, Coroutines/Flow, OkHttp WebSocket.
 
-## Highlights
-
-- Uses the standard Android `InputMethodService` contract.
-- Uses internet, microphone and audio-routing permissions. Optional Bluetooth microphone routing requests Nearby Devices access on Android 12 and later.
-- Streams 16 kHz mono PCM audio to Gemini Live while recording.
-- Prepares the Live connection while the keyboard is visible and sends 50 ms audio chunks.
-- Queues audio captured during connection setup so the beginning is not lost.
-- Falls back to the Gemini batch transcription API when the live route fails.
-- Inserts the final transcript directly through `InputConnection`.
-- Blocks recording and insertion in password fields.
-- Stores the user's API key with AES-GCM backed by Android Keystore.
-- Does not save audio, transcripts, or editor contents.
-- Uses bounded connection, finalization, network, and processing timeouts.
-- Records timing-only diagnostics in debug builds without logging audio or transcript content.
-
-## How it works
-
-```text
-Select VoiceTyping keyboard
-   |
-   +-- tap Speak
-   +-- capture microphone audio and open Gemini Live
-              |
-          tap Stop
-              |
-              +-- finalize live transcript
-              +-- use batch fallback if needed
-              |
-        InputConnection.commitText
-              |
-        stay in VoiceTyping or return to the previous keyboard
-```
-
-Audio stays in memory for validation and fallback. After a failure, v3 can keep the last recording available for retry in the same field. Hiding the keyboard, changing fields or starting a new recording clears it.
-
-## Install and use
-
-1. Install the APK and open VoiceTyping.
-2. Enter your own Gemini API key.
-3. Grant microphone permission.
-4. Open Android's keyboard settings and enable **VoiceTyping səsli klaviatura**. Keep Gboard enabled.
-5. Focus a normal text field and select VoiceTyping from Android's keyboard picker.
-6. Tap **Danış**, speak, then tap **Dayandır**.
-7. VoiceTyping inserts the transcript. The public beta returns to the previous keyboard. In v3, use the switch button or enable automatic return.
-
-VoiceTyping is disabled in password fields.
-
-> [!IMPORTANT]
-> VoiceTyping sends recorded speech to Google's Gemini API for transcription. You supply the API key and are responsible for the associated account, quota, terms, and charges.
-
-The current evaluation APK uses Android's debug signing key and is sideloaded. Source changes remove overlay and Accessibility risk signals, but no APK can guarantee acceptance by every bank app or a clean Google Play Protect verdict. Production trust requires a stable release key and an appropriate verified distribution channel. Do not disable Play Protect to install this app.
+> Recorded audio is sent directly to Google Gemini using your own API key and quota. Do not disable Play Protect to install sideloaded builds.
 
 ## Build from source
 
-Requirements:
-
-- Android Studio or Android SDK 34
-- JDK 17 or 21
-- Internet access for Gradle dependencies
+Requires Android SDK 34 and JDK 17 or 21 (no API key needed for tests):
 
 ```bash
 git clone https://github.com/fadayat/voicetyping-android.git
@@ -94,39 +42,6 @@ cd voicetyping-android
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. No Gemini API key is required for compilation or automated tests.
+Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Architecture
-
-- **Setup UI:** Jetpack Compose and Material 3
-- **Voice keyboard:** Android `InputMethodService`
-- **Text delivery:** `InputConnection.commitText`
-- **State and concurrency:** `StateFlow`, Kotlin Coroutines, and Flow
-- **Dependency injection:** Hilt
-- **Networking:** OkHttp WebSocket and HTTP
-- **Audio:** Android `AudioRecord`, 16 kHz mono PCM
-- **Credential storage:** Android Keystore with AES-GCM
-
-The domain layer defines the transcription contract. The data layer owns Gemini Live, batch fallback, audio validation, and WAV encoding. The input-method service owns recording and editor insertion.
-
-## Privacy and security
-
-Read [PRIVACY.md](PRIVACY.md) before use. VoiceTyping does not use an Accessibility service, overlay, notification listener, or clipboard. It never requests or stores current field contents. Audio and API requests go directly from the device to Google's Gemini service.
-
-For vulnerability reports, follow [SECURITY.md](SECURITY.md). Never include credentials or private recordings in a public issue.
-
-## Current scope
-
-- V3 supports language selection, mixed Azerbaijani/English dictation and optional automatic recording when the keyboard opens.
-- The v3.1.1 release build is available for local verification. The public download still serves the v2.0.2 evaluation beta.
-- Gemini transcription endpoints and model names may change.
-
-## Contributing
-
-Bug reports and focused pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
-## License
-
-Licensed under the [Apache License 2.0](LICENSE).
-
-Google, Android, Gemini, and Gboard are trademarks of their respective owners. This project is independent and is not endorsed by Google.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under [Apache 2.0](LICENSE).
